@@ -20,6 +20,27 @@ const StudentSchema = new mongoose.Schema(
       trim: true,
       match: [/^[0-9]{10}$/, 'Phone number must be exactly 10 digits'],
     },
+    email: {
+      type: String,
+      default: '',
+      trim: true,
+      lowercase: true,
+    },
+    section: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    hallTicketNo: {
+      type: String,
+      default: '',
+      trim: true,
+    },
+    applicationId: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     department: {
       type: String,
       default: 'B.Tech - Artificial Intelligence & Data Science',

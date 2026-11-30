@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import { Student } from './models/Student.js';
 import { Otp } from './models/Otp.js';
 import { getMongoStatus } from './db.js';
+import { getRosterStudent } from './rosterService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -71,7 +72,11 @@ export async function sendOtpService({ phone, name, niatId }) {
   }
 
   const cleanNiatId = sanitizeNiatId(niatId);
-  const cleanName = (name || '').trim();
+  const rosterEntry = getRosterStudent(cleanNiatId);
+  if (!rosterEntry) {
+    throw new Error('Access denied: NIAT ID not found in the official student list.');
+  }
+  const cleanName = rosterEntry.name || (name || '').trim();
 
   const code = generateOtpCode();
   const mongoStatus = getMongoStatus();
@@ -117,7 +122,11 @@ export async function verifyOtpService({ phone, otp, name, niatId }) {
   const cleanPhone = sanitizePhone(phone);
   const cleanOtp = String(otp || '').trim();
   const cleanNiatId = sanitizeNiatId(niatId);
-  const cleanName = (name || '').trim();
+  const rosterEntry = getRosterStudent(cleanNiatId);
+  if (!rosterEntry) {
+    throw new Error('Access denied: NIAT ID not found in the official student list.');
+  }
+  const cleanName = rosterEntry.name || (name || '').trim();
 
   if (!cleanPhone || cleanPhone.length !== 10) {
     throw new Error('Please enter a valid 10-digit mobile number.');
@@ -249,28 +258,74 @@ export async function verifyOtpService({ phone, otp, name, niatId }) {
 
 /**
  * Look up existing student profile by phone or NIAT ID
+ * Enforces official NIAT student roster whitelist.
  */
 export async function lookupStudentService({ phone, niatId }) {
   const cleanPhone = sanitizePhone(phone);
   const cleanNiatId = sanitizeNiatId(niatId);
 
-  const mongoStatus = getMongoStatus();
-  if (mongoStatus.connected) {
-    try {
-      const query = [];
-      if (cleanPhone) query.push({ phone: cleanPhone });
-      if (cleanNiatId) query.push({ niatId: cleanNiatId });
+  // Primary lookup by NIAT ID against official roster
+  if (cleanNiatId) {
+    const rosterEntry = getRosterStudent(cleanNiatId);
+    if (!rosterEntry) {
+      return {
+        found: false,
+        allowed: false,
+        student: null,
+        message: 'NIAT ID not found in the official student list. Access denied.',
+      };
+    }
 
-      if (query.length > 0) {
-        const student = await Student.findOne({ $or: query });
-        if (student) {
+    // Check if student already has a saved phone number in MongoDB or local backup
+    let savedPhone = '';
+    const mongoStatus = getMongoStatus();
+    if (mongoStatus.connected) {
+      try {
+        const saved = await Student.findOne({ niatId: cleanNiatId }).lean();
+        if (saved?.phone) savedPhone = saved.phone;
+      } catch {}
+    }
+    if (!savedPhone) {
+      const backupList = readFallbackStudents();
+      const matched = backupList.find((s) => s.niatId === cleanNiatId);
+      if (matched?.phone) savedPhone = matched.phone;
+    }
+
+    return {
+      found: true,
+      allowed: true,
+      student: {
+        name: rosterEntry.name,
+        niatId: rosterEntry.niatId,
+        email: rosterEntry.email,
+        section: rosterEntry.section,
+        hallTicketNo: rosterEntry.hallTicketNo,
+        applicationId: rosterEntry.applicationId,
+        phone: savedPhone,
+      },
+    };
+  }
+
+  // Fallback lookup by phone
+  const mongoStatus = getMongoStatus();
+  if (mongoStatus.connected && cleanPhone) {
+    try {
+      const student = await Student.findOne({ phone: cleanPhone });
+      if (student) {
+        const rosterEntry = getRosterStudent(student.niatId);
+        if (rosterEntry) {
           return {
             found: true,
+            allowed: true,
             student: {
               id: student._id.toString(),
-              name: student.name,
+              name: rosterEntry.name || student.name,
               niatId: student.niatId,
               phone: student.phone,
+              email: rosterEntry.email || student.email || '',
+              section: rosterEntry.section || student.section || '',
+              hallTicketNo: rosterEntry.hallTicketNo || student.hallTicketNo || '',
+              applicationId: rosterEntry.applicationId || student.applicationId || '',
               department: student.department,
               batch: student.batch,
             },
@@ -282,16 +337,27 @@ export async function lookupStudentService({ phone, niatId }) {
     }
   }
 
-  // Fallback lookup
-  const backupList = readFallbackStudents();
-  const matched = backupList.find(
-    (s) => (cleanPhone && s.phone === cleanPhone) || (cleanNiatId && s.niatId === cleanNiatId)
-  );
-  if (matched) {
-    return { found: true, student: matched };
+  if (cleanPhone) {
+    const backupList = readFallbackStudents();
+    const matched = backupList.find((s) => s.phone === cleanPhone);
+    if (matched) {
+      const rosterEntry = getRosterStudent(matched.niatId);
+      if (rosterEntry) {
+        return {
+          found: true,
+          allowed: true,
+          student: {
+            ...matched,
+            name: rosterEntry.name || matched.name,
+            email: rosterEntry.email || matched.email || '',
+            section: rosterEntry.section || matched.section || '',
+          },
+        };
+      }
+    }
   }
 
-  return { found: false, student: null };
+  return { found: false, allowed: false, student: null };
 }
 
 /**
@@ -324,19 +390,40 @@ export async function getAllStudentsService() {
  * Direct Store / Upsert Student in MongoDB Atlas
  * Stores: Student Name, NIAT ID (N26H04A0123), and Phone Number
  */
-export async function storeStudentService({ name, niatId, phone, department, batch }) {
+export async function storeStudentService({
+  name,
+  niatId,
+  phone,
+  email,
+  section,
+  hallTicketNo,
+  applicationId,
+  department,
+  batch,
+}) {
   const cleanPhone = sanitizePhone(phone);
   const cleanNiatId = sanitizeNiatId(niatId);
-  const cleanName = (name || '').trim();
+
+  if (!cleanNiatId || !cleanNiatId.startsWith('N')) {
+    throw new Error('NIAT Student ID must start with "N" (e.g. N26H04A0123).');
+  }
+
+  const rosterEntry = getRosterStudent(cleanNiatId);
+  if (!rosterEntry) {
+    throw new Error('Access denied: Only students in the official NIAT list can log in.');
+  }
+
+  const cleanName = rosterEntry.name || (name || '').trim();
+  const cleanEmail = rosterEntry.email || (email || '').trim();
+  const cleanSection = rosterEntry.section || (section || '').trim();
+  const cleanHtNo = rosterEntry.hallTicketNo || (hallTicketNo || '').trim();
+  const cleanAppId = rosterEntry.applicationId || (applicationId || '').trim();
 
   if (!cleanPhone || cleanPhone.length !== 10) {
     throw new Error('Please provide a valid 10-digit mobile number.');
   }
   if (!cleanName) {
     throw new Error('Student name is required.');
-  }
-  if (!cleanNiatId || !cleanNiatId.startsWith('N')) {
-    throw new Error('NIAT Student ID must start with "N" (e.g. N26H04A0123).');
   }
 
   const mongoStatus = getMongoStatus();
@@ -345,13 +432,17 @@ export async function storeStudentService({ name, niatId, phone, department, bat
   if (mongoStatus.connected) {
     try {
       let student = await Student.findOne({
-        $or: [{ phone: cleanPhone }, { niatId: cleanNiatId }],
+        $or: [{ niatId: cleanNiatId }, { phone: cleanPhone }],
       });
 
       if (student) {
         student.name = cleanName;
         student.niatId = cleanNiatId;
         student.phone = cleanPhone;
+        if (cleanEmail) student.email = cleanEmail;
+        if (cleanSection) student.section = cleanSection;
+        if (cleanHtNo) student.hallTicketNo = cleanHtNo;
+        if (cleanAppId) student.applicationId = cleanAppId;
         if (department) student.department = department;
         if (batch) student.batch = batch;
         student.lastLogin = new Date();
@@ -361,6 +452,10 @@ export async function storeStudentService({ name, niatId, phone, department, bat
           name: cleanName,
           niatId: cleanNiatId,
           phone: cleanPhone,
+          email: cleanEmail,
+          section: cleanSection,
+          hallTicketNo: cleanHtNo,
+          applicationId: cleanAppId,
           department: department || 'B.Tech - Artificial Intelligence & Data Science',
           batch: batch || '2024-2028',
           lastLogin: new Date(),
@@ -372,6 +467,10 @@ export async function storeStudentService({ name, niatId, phone, department, bat
         name: student.name,
         niatId: student.niatId,
         phone: student.phone,
+        email: student.email,
+        section: student.section,
+        hallTicketNo: student.hallTicketNo,
+        applicationId: student.applicationId,
         department: student.department,
         batch: student.batch,
         lastLogin: student.lastLogin,
@@ -386,7 +485,7 @@ export async function storeStudentService({ name, niatId, phone, department, bat
   // Backup sync
   const backupList = readFallbackStudents();
   const existingIdx = backupList.findIndex(
-    (s) => s.phone === cleanPhone || s.niatId === cleanNiatId
+    (s) => s.niatId === cleanNiatId || s.phone === cleanPhone
   );
   const now = new Date().toISOString();
 
@@ -396,6 +495,10 @@ export async function storeStudentService({ name, niatId, phone, department, bat
       name: cleanName,
       niatId: cleanNiatId,
       phone: cleanPhone,
+      email: cleanEmail,
+      section: cleanSection,
+      hallTicketNo: cleanHtNo,
+      applicationId: cleanAppId,
       department: department || 'B.Tech - Artificial Intelligence & Data Science',
       batch: batch || '2024-2028',
       lastLogin: now,
@@ -412,9 +515,196 @@ export async function storeStudentService({ name, niatId, phone, department, bat
 
   return {
     success: true,
-    message: `Student ${cleanName} (${cleanNiatId}) stored in MongoDB successfully!`,
+    message: `Student ${cleanName} (${cleanNiatId}) stored successfully!`,
     student: studentData,
     mongoConnected: mongoStatus.connected,
+  };
+}
+
+// ─── Email OTP (Secure: hashed OTP, max attempts, real SMTP send) ─────────────
+import bcrypt from 'bcryptjs';
+import { sendOtpEmail } from './services/emailService.js';
+import { signSessionToken } from './services/jwtService.js';
+
+const BCRYPT_ROUNDS = 10;
+const EMAIL_OTP_TTL_MS = 5 * 60 * 1000;    // 5 minutes
+const EMAIL_OTP_MAX_ATTEMPTS = 5;
+
+// In-memory email OTP store: key = email → { hash, expiresAt, attempts, niatId, phone }
+// When MongoDB is connected the Otp model is used instead (key stored in `phone` field).
+const emailOtpMemStore = new Map();
+
+/**
+ * Send 6-digit Email OTP — cryptographically generated, stored as bcrypt hash.
+ * Sends via Nodemailer SMTP; falls back to console log in development.
+ */
+export async function sendEmailOtpService({ niatId, email, phone }) {
+  const cleanNiatId = sanitizeNiatId(niatId);
+  const rosterEntry = getRosterStudent(cleanNiatId);
+  if (!rosterEntry) {
+    throw new Error('Access denied: NIAT ID not found in the official student list.');
+  }
+
+  const targetEmail = (rosterEntry.email || email || '').trim().toLowerCase();
+  if (!targetEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+    throw new Error('No valid email address found for this NIAT ID. Contact administration.');
+  }
+
+  const cleanPhone = sanitizePhone(phone);
+  const code       = generateOtpCode();
+  const hash       = await bcrypt.hash(code, BCRYPT_ROUNDS);
+  const otpKey     = `email:${targetEmail}`;
+  const expiresAt  = Date.now() + EMAIL_OTP_TTL_MS;
+
+  const mongoStatus = getMongoStatus();
+
+  // Store hashed OTP (never the plain code)
+  if (mongoStatus.connected) {
+    try {
+      await Otp.deleteMany({ phone: otpKey });
+      await Otp.create({ phone: otpKey, otp: hash });  // Otp.otp stores the hash
+    } catch (dbErr) {
+      console.warn('[sendEmailOtp] MongoDB write failed, using memory:', dbErr.message);
+      emailOtpMemStore.set(otpKey, { hash, expiresAt, attempts: 0, niatId: cleanNiatId, phone: cleanPhone });
+    }
+  } else {
+    emailOtpMemStore.set(otpKey, { hash, expiresAt, attempts: 0, niatId: cleanNiatId, phone: cleanPhone });
+  }
+
+  // Send the actual email (plain code — never logged or returned in API response)
+  const emailSent = await sendOtpEmail(targetEmail, code, rosterEntry.name);
+
+  return {
+    email: targetEmail,
+    niatId: cleanNiatId,
+    name: rosterEntry.name,
+    expiresInSeconds: EMAIL_OTP_TTL_MS / 1000,
+    emailSent,          // true = real email sent, false = SMTP not configured (check console)
+    mongoConnected: mongoStatus.connected,
+    // demoOtp intentionally NOT returned — OTP is delivered by email only
+  };
+}
+
+/**
+ * Verify 6-digit Email OTP securely:
+ *  - Checks expiry
+ *  - Checks attempt count (max 5)
+ *  - Uses bcrypt.compare (timing-safe)
+ *  - Invalidates OTP after success or max attempts
+ *  - Returns signed JWT session token
+ */
+export async function verifyEmailOtpService({ niatId, email, otp, phone }) {
+  const cleanNiatId = sanitizeNiatId(niatId);
+  const rosterEntry = getRosterStudent(cleanNiatId);
+  if (!rosterEntry) {
+    throw new Error('Access denied: NIAT ID not found in the official student list.');
+  }
+
+  const targetEmail = (rosterEntry.email || email || '').trim().toLowerCase();
+  const cleanOtp    = String(otp || '').trim();
+  const cleanPhone  = sanitizePhone(phone);
+
+  if (!cleanOtp || cleanOtp.length !== 6 || !/^\d{6}$/.test(cleanOtp)) {
+    throw new Error('Please enter the 6-digit numeric OTP.');
+  }
+  if (!cleanPhone || cleanPhone.length !== 10) {
+    throw new Error('Please enter a valid 10-digit mobile number.');
+  }
+
+  const otpKey      = `email:${targetEmail}`;
+  const mongoStatus = getMongoStatus();
+  let storedHash    = null;
+  let isExpired     = false;
+  let usingMemory   = false;
+
+  // ── Retrieve stored hash ────────────────────────────────────────────────────
+  if (mongoStatus.connected) {
+    try {
+      const record = await Otp.findOne({ phone: otpKey });
+      if (record) {
+        storedHash = record.otp;  // This is the bcrypt hash
+        // TTL handled by MongoDB index (300s), so if record exists it's not expired
+      }
+    } catch (err) {
+      console.warn('[verifyEmailOtp] MongoDB read failed, checking memory:', err.message);
+    }
+  }
+
+  if (!storedHash) {
+    const memRecord = emailOtpMemStore.get(otpKey);
+    if (memRecord) {
+      if (Date.now() > memRecord.expiresAt) {
+        emailOtpMemStore.delete(otpKey);
+        isExpired = true;
+      } else if (memRecord.attempts >= EMAIL_OTP_MAX_ATTEMPTS) {
+        emailOtpMemStore.delete(otpKey);
+        throw new Error('Too many incorrect attempts. Please request a new OTP.');
+      } else {
+        storedHash  = memRecord.hash;
+        usingMemory = true;
+      }
+    }
+  }
+
+  if (isExpired) {
+    throw new Error('OTP has expired. Please request a new one.');
+  }
+
+  if (!storedHash) {
+    throw new Error('No active OTP found. Please request a new one.');
+  }
+
+  // ── Timing-safe comparison ──────────────────────────────────────────────────
+  const isMatch = await bcrypt.compare(cleanOtp, storedHash);
+
+  if (!isMatch) {
+    // Increment failure count in memory store
+    if (usingMemory) {
+      const memRecord = emailOtpMemStore.get(otpKey);
+      if (memRecord) {
+        memRecord.attempts += 1;
+        if (memRecord.attempts >= EMAIL_OTP_MAX_ATTEMPTS) {
+          emailOtpMemStore.delete(otpKey);
+          throw new Error('Too many incorrect attempts. Please request a new OTP.');
+        }
+        const remaining = EMAIL_OTP_MAX_ATTEMPTS - memRecord.attempts;
+        throw new Error(`Incorrect OTP. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`);
+      }
+    }
+    throw new Error('Incorrect OTP. Please check the code sent to your email.');
+  }
+
+  // ── OTP matched — consume it ────────────────────────────────────────────────
+  if (mongoStatus.connected) {
+    try { await Otp.deleteMany({ phone: otpKey }); } catch {}
+  }
+  if (usingMemory) emailOtpMemStore.delete(otpKey);
+
+  // ── Persist student ─────────────────────────────────────────────────────────
+  const stored = await storeStudentService({
+    name:         rosterEntry.name,
+    niatId:       cleanNiatId,
+    phone:        cleanPhone,
+    email:        targetEmail,
+    section:      rosterEntry.section,
+    hallTicketNo: rosterEntry.hallTicketNo,
+    applicationId: rosterEntry.applicationId,
+  });
+
+  // ── Issue JWT session token ─────────────────────────────────────────────────
+  const sessionToken = signSessionToken({
+    uid:    stored.student.id || cleanNiatId,
+    niatId: cleanNiatId,
+    phone:  cleanPhone,
+    email:  targetEmail,
+    name:   rosterEntry.name,
+  });
+
+  return {
+    success: true,
+    student: stored.student,
+    sessionToken,
+    mongoConnected: stored.mongoConnected,
   };
 }
 

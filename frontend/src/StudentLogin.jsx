@@ -8,7 +8,6 @@ import {
   ShieldCheck,
   Check,
   RefreshCw,
-  Database,
   IdCard,
   LogOut,
   ChevronRight,
@@ -17,18 +16,11 @@ import {
   Mail,
   Smartphone,
 } from './icons.jsx';
-import {
-  firebaseConfig,
-  sendFirebasePhoneOtp,
-  sendEmailSignInLink,
-  completeEmailSignIn,
-  checkEmailSignInLink,
-} from './firebaseConfig.js';
+import { sendFirebasePhoneOtp } from './firebaseConfig.js';
 
-// ─── constants ────────────────────────────────────────────────────────────────
-// Which login method is active: 'phone' | 'email'
-const METHOD_PHONE = 'phone';
-const METHOD_EMAIL = 'email';
+// Verification method choices: 'phone' | 'email'
+const VERIFY_PHONE = 'phone';
+const VERIFY_EMAIL = 'email';
 
 export function StudentLogin({
   apiBaseUrl = '',
@@ -38,67 +30,56 @@ export function StudentLogin({
   onNavigateHome,
   isMandatoryBarrier = false,
 }) {
-  // ── which tab is active ────────────────────────────────────────────────────
-  const [authMethod, setAuthMethod] = useState(METHOD_PHONE);
+  // ── OTP verification choice ────────────────────────────────────────────────
+  const [otpChannel, setOtpChannel] = useState(VERIFY_PHONE); // 'phone' | 'email'
+  const [step, setStep]             = useState('input');      // 'input' | 'otp'
 
-  // ── shared form fields ─────────────────────────────────────────────────────
-  const [step, setStep]       = useState('input');  // 'input' | 'otp' | 'link_sent'
-  const [name, setName]       = useState('');
-  const [niatId, setNiatId]   = useState('');
-  const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg]   = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
+  // ── Student fields (NIAT ID first -> auto-fills Name & Email -> user writes Phone)
+  const [niatId, setNiatId]             = useState('');
+  const [name, setName]                 = useState('');
+  const [email, setEmail]               = useState('');
+  const [phone, setPhone]               = useState('');
+  const [section, setSection]           = useState('');
+  const [hallTicketNo, setHallTicketNo] = useState('');
+  const [applicationId, setApplicationId] = useState('');
 
-  // ── phone specific ─────────────────────────────────────────────────────────
-  const [phone, setPhone]                     = useState('');
-  const [otpCode, setOtpCode]                 = useState('');
-  const [resendTimer, setResendTimer]         = useState(0);
+  // ── Roster verification state ──────────────────────────────────────────────
+  const [rosterChecking, setRosterChecking] = useState(false);
+  const [rosterVerified, setRosterVerified] = useState(false);
+  const [rosterCheckedId, setRosterCheckedId] = useState('');
+
+  // ── OTP & UI state ─────────────────────────────────────────────────────────
+  const [otpCode, setOtpCode]                       = useState('');
+  const [resendTimer, setResendTimer]               = useState(0);
   const [confirmationResult, setConfirmationResult] = useState(null);
-  const otpSentRef      = useRef(false);
-  const verifierRef     = useRef(null);
-  const renderPromiseRef = useRef(null);   // tracks verifier.render() promise
-  const isRenderedRef   = useRef(false);  // guards StrictMode double-mount
+  const [loading, setLoading]                       = useState(false);
+  const [errorMsg, setErrorMsg]                     = useState('');
+  const [successMsg, setSuccessMsg]                 = useState('');
 
-  // ── email specific ─────────────────────────────────────────────────────────
-  const [email, setEmail]           = useState('');
-  const [emailForSignIn, setEmailForSignIn] = useState('');  // set after link sent
+  const otpSentRef    = useRef(false);
+  const verifierRef   = useRef(null);
+  const isRenderedRef = useRef(false);
+  const lookupTimerRef = useRef(null);
 
-  // ── misc ───────────────────────────────────────────────────────────────────
-  const [mongoStatus, setMongoStatus] = useState({ connected: false, checked: false });
+  // ── Misc ───────────────────────────────────────────────────────────────────
+  const [mongoStatus, setMongoStatus]       = useState({ connected: false, checked: false });
   const [recentStudents, setRecentStudents] = useState([]);
 
-  // With Vite's proxy configured (vite.config.js), all /api/* calls from the
-  // browser are automatically forwarded to http://localhost:5000.
-  // Using '' (relative) means the proxy works in dev; in production set
-  // VITE_API_URL to the deployed backend URL.
   const API_URL = (
     import.meta.env.VITE_API_URL ||
     import.meta.env.VITE_API_BASE_URL ||
     apiBaseUrl ||
-    ''
+    'http://localhost:5000'
   ).replace(/\/+$/, '');
 
-  // ── reCAPTCHA setup and cleanup ───────────────────────────────────────────
-  /**
-   * setupRecaptcha — StrictMode-safe
-   *
-   * StrictMode mounts → cleanup → remounts in dev, which means the cleanup
-   * fires before the second mount. We track whether we have a live, rendered
-   * verifier in `isRenderedRef` and in `verifierRef`. On every call we:
-   *   1. Clear + destroy any stale instance first (clears the DOM node too).
-   *   2. Create a fresh RecaptchaVerifier and render it.
-   * This is safe to call multiple times; Firebase itself is idempotent after
-   * the DOM node is cleared.
-   */
+  // ── StrictMode-safe reCAPTCHA setup & cleanup ──────────────────────────────
   const setupRecaptcha = async () => {
-    // Destroy any previous instance so the DOM node is clean
     if (verifierRef.current) {
       try { verifierRef.current.clear(); } catch {}
       verifierRef.current = null;
       isRenderedRef.current = false;
     }
 
-    // Also wipe the container's innerHTML so Firebase doesn't see a stale widget
     const container = document.getElementById('recaptcha-container');
     if (container) container.innerHTML = '';
 
@@ -107,8 +88,8 @@ export function StudentLogin({
       'recaptcha-container',
       {
         size: 'normal',
-        callback: () => {},            // reCAPTCHA solved
-        'expired-callback': () => {    // token expired — force re-setup on next send
+        callback: () => {},
+        'expired-callback': () => {
           isRenderedRef.current = false;
           verifierRef.current = null;
         },
@@ -121,7 +102,6 @@ export function StudentLogin({
     return verifierRef.current;
   };
 
-  // Cleanup on unmount (also fires between StrictMode mount cycles in dev)
   useEffect(() => {
     return () => {
       if (verifierRef.current) {
@@ -129,39 +109,26 @@ export function StudentLogin({
         verifierRef.current = null;
         isRenderedRef.current = false;
       }
+      if (lookupTimerRef.current) clearTimeout(lookupTimerRef.current);
     };
   }, []);
 
-  // ── On mount: check if we landed here from a Gmail sign-in link ───────────
+  // ── On mount: load DB status & recent students ─────────────────────────────
   useEffect(() => {
     checkMongoStatus();
     loadRecentStudents();
-
-    // If the page URL is a Firebase email sign-in link, complete sign-in
-    if (checkEmailSignInLink()) {
-      const savedEmail = localStorage.getItem('niat_email_for_signin') || '';
-      if (savedEmail) {
-        // Auto-complete when returning on the same device (email already in storage)
-        finishEmailSignIn(savedEmail);
-      } else {
-        // Different device — switch to email tab and ask for the address
-        setAuthMethod(METHOD_EMAIL);
-        setStep('link_confirm');
-      }
-    }
   }, []);
 
   // ── Resend OTP countdown ───────────────────────────────────────────────────
   useEffect(() => {
     if (resendTimer <= 0) return;
-    const id = setInterval(() => setResendTimer(t => Math.max(0, t - 1)), 1000);
+    const id = setInterval(() => setResendTimer((t) => Math.max(0, t - 1)), 1000);
     return () => clearInterval(id);
   }, [resendTimer]);
 
-  // ── Reset step when switching methods ─────────────────────────────────────
-  const switchMethod = (method) => {
-    setAuthMethod(method);
-    setStep('input');
+  // ── Switch OTP channel (Phone vs Email) ────────────────────────────────────
+  const switchOtpChannel = (channel) => {
+    setOtpChannel(channel);
     setErrorMsg('');
     setSuccessMsg('');
     setOtpCode('');
@@ -171,14 +138,13 @@ export function StudentLogin({
       try { verifierRef.current.clear(); } catch {}
       verifierRef.current = null;
       isRenderedRef.current = false;
-      renderPromiseRef.current = null;
       const container = document.getElementById('recaptcha-container');
       if (container) container.innerHTML = '';
     }
   };
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // API helpers
+  // API Helpers
   // ═══════════════════════════════════════════════════════════════════════════
 
   const checkMongoStatus = async () => {
@@ -206,36 +172,129 @@ export function StudentLogin({
   };
 
   /**
-   * After Firebase signs the user in (phone or email), verify the token
-   * with the backend and persist the student record.
+   * Look up NIAT ID against the official student roster.
+   * Automatically fills Name, Email, Section, Hall Ticket, and saved Phone.
    */
-  const finalizeLogin = async (firebaseUser, preloadedProfileUser) => {
-    let profileData = null;
-
-    if (preloadedProfileUser) {
-      profileData = { user: preloadedProfileUser };
-    } else {
-      const idToken = await firebaseUser.getIdToken();
-
-      // 1. Verify token with backend
-      const profileRes = await fetch(`${API_URL}/api/auth/profile`, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
-      });
-
-      const profileText = await profileRes.text();
-      try {
-        profileData = JSON.parse(profileText);
-      } catch {
-        throw new Error(
-          `Backend returned a non-JSON response (status ${profileRes.status}). ` +
-          `Make sure the backend is running at ${API_URL}`
-        );
-      }
-      if (!profileRes.ok) throw new Error(profileData?.message || `Backend error: ${profileRes.status}`);
+  const lookupNiatId = async (rawId) => {
+    const cleanId = String(rawId || '').trim().toUpperCase();
+    if (cleanId.length < 10) {
+      setRosterVerified(false);
+      setRosterCheckedId('');
+      return null;
     }
 
-    // 2. Persist student
+    setRosterChecking(true);
+    try {
+      const res = await fetch(`${API_URL}/api/auth/lookup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ niatId: cleanId }),
+      });
+
+      const data = await res.json();
+      setRosterCheckedId(cleanId);
+
+      if (res.ok && data?.found && data?.allowed && data.student) {
+        setRosterVerified(true);
+        setName(data.student.name || '');
+        setEmail(data.student.email || '');
+        setSection(data.student.section || '');
+        setHallTicketNo(data.student.hallTicketNo || '');
+        setApplicationId(data.student.applicationId || '');
+        if (data.student.phone && !phone) {
+          setPhone(data.student.phone);
+        }
+        setErrorMsg('');
+        return data.student;
+      } else {
+        setRosterVerified(false);
+        setName('');
+        setEmail('');
+        setSection('');
+        setHallTicketNo('');
+        setApplicationId('');
+        if (cleanId.length >= 11) {
+          setErrorMsg(
+            data?.message ||
+              'NIAT ID not found in the official student list. Only listed NIAT students can log in.'
+          );
+        }
+        return null;
+      }
+    } catch {
+      setRosterVerified(false);
+      setErrorMsg('Unable to reach server to verify NIAT ID. Please ensure the backend is running.');
+      return null;
+    } finally {
+      setRosterChecking(false);
+    }
+  };
+
+  const handleNiatIdChange = (val) => {
+    const clean = val.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 15);
+    setNiatId(clean);
+    setErrorMsg('');
+    setSuccessMsg('');
+
+    if (clean !== rosterCheckedId) {
+      setRosterVerified(false);
+      setName('');
+      setEmail('');
+      setSection('');
+      setHallTicketNo('');
+      setApplicationId('');
+    }
+
+    if (lookupTimerRef.current) clearTimeout(lookupTimerRef.current);
+    if (clean.length >= 10) {
+      lookupTimerRef.current = setTimeout(() => {
+        lookupNiatId(clean);
+      }, 250);
+    }
+  };
+
+  const handleQuickFill = (std) => {
+    const id = (std.niatId || '').toUpperCase();
+    setNiatId(id);
+    if (std.phone) setPhone(std.phone);
+    setErrorMsg('');
+    lookupNiatId(id);
+  };
+
+  /**
+   * Persist verified student into MongoDB / local backup and complete login.
+   */
+  const finalizePhoneLogin = async (firebaseUser, preloadedStudent) => {
+    // If the backend already returned a full student object (from /verify-phone-token),
+    // use it directly — no second fetch needed.
+    if (preloadedStudent && preloadedStudent.niatId) {
+      const finalStudent = {
+        ...preloadedStudent,
+        firebaseUid: firebaseUser?.uid || '',
+      };
+      setSuccessMsg('✓ Phone verified! Signing you in...');
+      onLoginSuccess?.(finalStudent);
+      loadRecentStudents();
+      return;
+    }
+
+    // Legacy path: build from firebaseUser only (kept for compatibility)
+    const idToken = await firebaseUser.getIdToken();
+    const profileRes = await fetch(`${API_URL}/api/auth/profile`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
+    });
+    const profileText = await profileRes.text();
+    let profileData;
+    try {
+      profileData = JSON.parse(profileText);
+    } catch {
+      throw new Error(
+        `Backend returned a non-JSON response (status ${profileRes.status}). Make sure the backend is running at ${API_URL}`
+      );
+    }
+    if (!profileRes.ok) throw new Error(profileData?.message || `Backend error: ${profileRes.status}`);
+
     const cleanPhone  = phone.replace(/\D/g, '');
     const cleanName   = name.trim();
     const cleanNiatId = niatId.trim().toUpperCase();
@@ -243,92 +302,108 @@ export function StudentLogin({
     const storeRes = await fetch(`${API_URL}/api/auth/store-student`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone: cleanPhone, name: cleanName, niatId: cleanNiatId }),
+      body: JSON.stringify({ phone: cleanPhone, name: cleanName, niatId: cleanNiatId, email, section, hallTicketNo, applicationId }),
     });
 
-    let studentData = null;
-    if (storeRes.ok) {
-      const sb = await storeRes.json();
-      studentData = sb?.student || null;
-    }
+    const sb = await storeRes.json();
+    if (!storeRes.ok) throw new Error(sb?.error || 'Failed to store student record.');
 
     const finalStudent = {
-      ...(studentData || {}),
-      name:        cleanName  || profileData?.user?.email?.split('@')[0] || 'Student',
-      niatId:      cleanNiatId,
-      phone:       cleanPhone,
-      email:       profileData?.user?.email  || email || '',
-      firebaseUid: profileData?.user?.uid    || firebaseUser.uid,
-      phoneNumber: profileData?.user?.phoneNumber || (cleanPhone ? `+91${cleanPhone}` : ''),
+      ...(sb?.student || {}),
+      name:         sb?.student?.name || cleanName,
+      niatId:       cleanNiatId,
+      phone:        cleanPhone,
+      email:        sb?.student?.email || email || '',
+      section:      sb?.student?.section || section || '',
+      hallTicketNo: sb?.student?.hallTicketNo || hallTicketNo || '',
+      firebaseUid:  profileData?.user?.uid || firebaseUser.uid,
+      phoneNumber:  profileData?.user?.phoneNumber || `+91${cleanPhone}`,
     };
 
-    setSuccessMsg('Login successful! Redirecting...');
+    setSuccessMsg('✓ Signed in successfully!');
     onLoginSuccess?.(finalStudent);
     loadRecentStudents();
   };
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // Phone OTP flow
+  // Send OTP (Phone OR Email)
   // ═══════════════════════════════════════════════════════════════════════════
 
-  const handlePhoneChange = async (val) => {
-    const clean = val.replace(/\D/g, '').slice(0, 10);
-    setPhone(clean);
-    setErrorMsg('');
-    if (clean.length === 10) {
-      try {
-        const res = await fetch(`${API_URL}/api/auth/lookup`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ phone: clean }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.found && data.student) {
-            if (!name)   setName(data.student.name   || '');
-            if (!niatId) setNiatId(data.student.niatId || '');
-          }
-        }
-      } catch {}
-    }
-  };
-
-  const handleSendPhoneOtp = async (e) => {
+  const handleSendOtp = async (e) => {
     if (e) e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
 
-    const cleanPhone = phone.replace(/\D/g, '');
-    if (cleanPhone.length !== 10) return setErrorMsg('Please enter a valid 10-digit mobile number.');
-    if (!name.trim())             return setErrorMsg('Please enter your full name.');
     const cleanNiatId = niatId.trim().toUpperCase();
-    if (!cleanNiatId)             return setErrorMsg('Please enter your NIAT Student ID.');
-    if (!cleanNiatId.startsWith('N')) return setErrorMsg('NIAT ID must start with "N" (e.g. N26H04A0123).');
-    if (otpSentRef.current && resendTimer > 0) return setErrorMsg(`Please wait ${resendTimer}s before resending.`);
+    if (!cleanNiatId || !cleanNiatId.startsWith('N')) {
+      return setErrorMsg('Please enter a valid NIAT Student ID (e.g. N26H04A0015).');
+    }
+
+    // Ensure NIAT ID is verified against the official list
+    if (!rosterVerified || rosterCheckedId !== cleanNiatId) {
+      const found = await lookupNiatId(cleanNiatId);
+      if (!found) {
+        return setErrorMsg('Access denied: Only students in the official NIAT list can log in.');
+      }
+    }
+
+    const cleanPhone = phone.replace(/\D/g, '');
+    if (cleanPhone.length !== 10) {
+      return setErrorMsg('Please enter your valid 10-digit mobile number.');
+    }
+
+    if (otpSentRef.current && resendTimer > 0) {
+      return setErrorMsg(`Please wait ${resendTimer}s before resending.`);
+    }
 
     setLoading(true);
     otpSentRef.current = false;
 
     try {
-      const appVerifier = await setupRecaptcha();
-      const result = await sendFirebasePhoneOtp(`+91${cleanPhone}`, appVerifier);
+      if (otpChannel === VERIFY_PHONE) {
+        // ── Choice 1: Phone Number SMS OTP via Firebase ──
+        const appVerifier = await setupRecaptcha();
+        const result = await sendFirebasePhoneOtp(`+91${cleanPhone}`, appVerifier);
 
-      setConfirmationResult(result);
-      otpSentRef.current = true;
-      setSuccessMsg(`OTP sent to +91 ${cleanPhone} via SMS.`);
-      setStep('otp');
-      setResendTimer(60);
+        setConfirmationResult(result);
+        otpSentRef.current = true;
+        setSuccessMsg(`SMS OTP sent to +91 ${cleanPhone}.`);
+        setStep('otp');
+        setResendTimer(60);
+      } else {
+        // ── Choice 2: Email 6-Digit OTP via Backend ──
+        const res = await fetch(`${API_URL}/api/auth/send-email-otp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            niatId: cleanNiatId,
+            email,
+            phone: cleanPhone,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data?.success) {
+          throw new Error(data?.error || 'Failed to send Email OTP.');
+        }
+
+        otpSentRef.current = true;
+        setSuccessMsg(`6-digit OTP sent to ${data.email}. Check your inbox.`);
+        setStep('otp');
+        setResendTimer(60);
+      }
     } catch (err) {
       console.error('[SendOTP]', err);
       if (verifierRef.current) {
         try { verifierRef.current.clear(); } catch {}
         verifierRef.current = null;
+        isRenderedRef.current = false;
       }
       const msg =
-        err.code === 'auth/invalid-phone-number'  ? 'Invalid phone number. Enter a valid 10-digit Indian number.' :
-        err.code === 'auth/too-many-requests'      ? 'Too many requests. Wait a few minutes and try again.' :
-        err.code === 'auth/captcha-check-failed'   ? 'reCAPTCHA failed. Refresh the page and try again.' :
-        err.code === 'auth/quota-exceeded'         ? 'SMS quota exceeded. Contact the administrator.' :
+        err.code === 'auth/invalid-phone-number' ? 'Invalid phone number. Enter a valid 10-digit Indian number.' :
+        err.code === 'auth/too-many-requests'     ? 'Too many requests. Wait a few minutes and try again.' :
+        err.code === 'auth/captcha-check-failed'  ? 'reCAPTCHA failed. Refresh and try again.' :
+        err.code === 'auth/quota-exceeded'        ? 'SMS quota exceeded. Try Email OTP instead.' :
         err.message || 'Failed to send OTP. Please try again.';
       setErrorMsg(msg);
     } finally {
@@ -336,49 +411,102 @@ export function StudentLogin({
     }
   };
 
-  const handleVerifyPhoneOtp = async (e) => {
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Verify OTP (Phone OR Email)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  const handleVerifyOtp = async (e) => {
     if (e) e.preventDefault();
     setErrorMsg('');
     setSuccessMsg('');
 
-    if (otpCode.trim().length !== 6) return setErrorMsg('Please enter the full 6-digit OTP.');
-    if (!confirmationResult)         return setErrorMsg('OTP session expired. Go back and resend.');
+    if (otpCode.trim().length !== 6) {
+      return setErrorMsg('Please enter the full 6-digit OTP.');
+    }
 
     setLoading(true);
     try {
-      console.log("Step 1: Starting OTP verification");
-      const result = await confirmationResult.confirm(otpCode.trim());
-      console.log("Step 2: Firebase OTP verified", result.user.uid);
+      if (otpChannel === VERIFY_PHONE) {
+        if (!confirmationResult) {
+          throw new Error('OTP session expired. Go back and resend.');
+        }
 
-      const idToken = await result.user.getIdToken();
-      console.log("Step 3: Firebase token received");
+        // Step 1: Confirm OTP with Firebase
+        const result = await confirmationResult.confirm(otpCode.trim());
+        const firebaseUser = result.user;
 
-      const response = await fetch(
-        `${API_URL}/api/auth/profile`,
-        {
-          method: "GET",
+        // Step 2: Get Firebase ID token
+        const idToken = await firebaseUser.getIdToken();
+
+        // Step 3: Send token + student details to backend → get NIAT JWT back
+        const cleanPhone  = phone.replace(/\D/g, '');
+        const cleanNiatId = niatId.trim().toUpperCase();
+
+        const verifyRes = await fetch(`${API_URL}/api/auth/verify-phone-token`, {
+          method: 'POST',
           headers: {
+            'Content-Type': 'application/json',
             Authorization: `Bearer ${idToken}`,
           },
+          body: JSON.stringify({
+            name,
+            niatId: cleanNiatId,
+            phone: cleanPhone,
+            email,
+            section,
+            hallTicketNo,
+            applicationId,
+          }),
+        });
+
+        const verifyText = await verifyRes.text();
+        let verifyData;
+        try { verifyData = JSON.parse(verifyText); }
+        catch { throw new Error(`Backend returned non-JSON (${verifyRes.status}). Is the backend running?`); }
+
+        if (!verifyRes.ok || !verifyData?.success) {
+          throw new Error(verifyData?.error || `Backend error: ${verifyRes.status}`);
         }
-      );
-      console.log("Step 4: Backend status:", response.status);
 
-      const text = await response.text();
-      console.log("Step 5: Backend response:", text);
+        // Step 4: Save JWT session token
+        if (verifyData.sessionToken) {
+          localStorage.setItem('niat_session_token', verifyData.sessionToken);
+        }
 
-      if (!response.ok) {
-        throw new Error(`Backend error ${response.status}: ${text}`);
+        await finalizePhoneLogin(firebaseUser, verifyData.student);
+
+      } else {
+        // ── Verify Email 6-Digit OTP via backend ──────────────────────────────
+        const cleanPhone  = phone.replace(/\D/g, '');
+        const cleanNiatId = niatId.trim().toUpperCase();
+
+        const res = await fetch(`${API_URL}/api/auth/verify-email-otp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            niatId: cleanNiatId,
+            email,
+            otp: otpCode.trim(),
+            phone: cleanPhone,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok || !data?.success) {
+          throw new Error(data?.error || 'Email OTP verification failed.');
+        }
+
+        // Save JWT session token
+        if (data.sessionToken) {
+          localStorage.setItem('niat_session_token', data.sessionToken);
+        }
+
+        setSuccessMsg('✓ Email verified! Signing you in...');
+        onLoginSuccess?.(data.student);
+        loadRecentStudents();
       }
-      if (!text) {
-        throw new Error("Backend returned an empty response");
-      }
-
-      const data = JSON.parse(text);
-
-      await finalizeLogin(result.user, data.user);
     } catch (err) {
-      console.error("LOGIN ERROR:", err);
+      console.error('[VerifyOTP]', err);
       const msg =
         err.code === 'auth/invalid-verification-code' ? 'Incorrect OTP. Check the SMS code.' :
         err.code === 'auth/code-expired'              ? 'OTP expired. Go back and request a new one.' :
@@ -393,163 +521,57 @@ export function StudentLogin({
     }
   };
 
-  const handleResendPhoneOtp = () => {
+  const handleBackToInput = () => {
     setOtpCode('');
     setConfirmationResult(null);
     otpSentRef.current = false;
     setStep('input');
     setErrorMsg('');
     setSuccessMsg('');
-    if (verifierRef.current) {
-      try { verifierRef.current.clear(); } catch {}
-      verifierRef.current = null;
-      renderPromiseRef.current = null;
-      isRenderedRef.current = false;
-      const container = document.getElementById('recaptcha-container');
-      if (container) container.innerHTML = '';
-    }
-    setTimeout(handleSendPhoneOtp, 100);
   };
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // Gmail (email magic link) flow
-  // ═══════════════════════════════════════════════════════════════════════════
-
-  const handleSendEmailLink = async (e) => {
-    if (e) e.preventDefault();
-    setErrorMsg('');
-    setSuccessMsg('');
-
-    const trimmedEmail = email.trim().toLowerCase();
-    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      return setErrorMsg('Please enter a valid email address.');
-    }
-    if (!name.trim()) return setErrorMsg('Please enter your full name.');
-    const cleanNiatId = niatId.trim().toUpperCase();
-    if (!cleanNiatId)                      return setErrorMsg('Please enter your NIAT Student ID.');
-    if (!cleanNiatId.startsWith('N'))      return setErrorMsg('NIAT ID must start with "N" (e.g. N26H04A0123).');
-
-    setLoading(true);
-    try {
-      await sendEmailSignInLink(trimmedEmail);
-      setEmailForSignIn(trimmedEmail);
-      setSuccessMsg(`Sign-in link sent to ${trimmedEmail}. Check your Gmail and click the link.`);
-      setStep('link_sent');
-    } catch (err) {
-      console.error('[SendEmailLink]', err);
-      const msg =
-        err.code === 'auth/invalid-email'       ? 'Invalid email address.' :
-        err.code === 'auth/too-many-requests'   ? 'Too many requests. Wait a few minutes.' :
-        err.code === 'auth/unauthorized-domain' ?
-          'This domain is not authorised in Firebase Console. Add it under Authentication → Settings → Authorized domains.' :
-        err.message || 'Failed to send sign-in link. Try again.';
-      setErrorMsg(msg);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  /**
-   * finishEmailSignIn — called either automatically on redirect, or manually
-   * when the student enters the email address they used (cross-device case).
-   */
-  const finishEmailSignIn = async (signinEmail) => {
-    setLoading(true);
-    setErrorMsg('');
-    try {
-      const credential = await completeEmailSignIn(signinEmail);
-      await finalizeLogin(credential.user);
-    } catch (err) {
-      console.error('[EmailSignIn]', err);
-      const msg =
-        err.code === 'auth/invalid-action-code'    ? 'This sign-in link is invalid or has already been used.' :
-        err.code === 'auth/expired-action-code'    ? 'This sign-in link has expired. Request a new one.' :
-        err.code === 'auth/invalid-email'          ? 'Email does not match the sign-in link.' :
-        err.message || 'Email sign-in failed. Try again.';
-      setErrorMsg(msg);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Cross-device: student entered email manually after clicking link on another device
-  const handleConfirmEmail = async (e) => {
-    if (e) e.preventDefault();
-    setErrorMsg('');
-    const trimmed = emailForSignIn.trim().toLowerCase();
-    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
-      return setErrorMsg('Please enter the email address you used to request the sign-in link.');
-    }
-    await finishEmailSignIn(trimmed);
-  };
-
-  const handleResendEmailLink = async () => {
-    setStep('input');
-    setErrorMsg('');
-    setSuccessMsg('');
-    setEmailForSignIn('');
-  };
-
-  // ── Quick fill ─────────────────────────────────────────────────────────────
-  const handleQuickFill = (sample) => {
-    setName(sample.name   || '');
-    setNiatId(sample.niatId || '');
-    setPhone(sample.phone   || '');
-    setErrorMsg('');
-  };
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // RENDER: Logged-in student profile card
+  // RENDER: Already Logged In
   // ═══════════════════════════════════════════════════════════════════════════
 
   if (currentStudent) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center p-6 bg-[#070b14]">
-        <div className="w-full max-w-lg glass-panel p-8 rounded-2xl border border-slate-800 shadow-2xl relative overflow-hidden">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-500" />
-
-          <div className="flex items-center justify-between pb-6 border-b border-slate-800">
+      <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 bg-[#070b14]">
+        <div className="w-full max-w-lg glass-panel p-6 sm:p-8 rounded-2xl border border-slate-800 shadow-2xl">
+          <div className="flex items-center justify-between pb-5 border-b border-slate-800">
             <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-xl bg-blue-600 flex items-center justify-center shadow-md shadow-blue-600/30">
-                <GraduationCap className="w-7 h-7 text-white" />
+              <div className="w-12 h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center">
+                <ShieldCheck className="w-6 h-6 text-emerald-400" />
               </div>
               <div>
-                <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                  Student Account
-                  <span className="text-[11px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                    Verified
-                  </span>
-                </h2>
-                <p className="text-xs text-slate-400">Authenticated via Firebase</p>
+                <span className="text-xs font-semibold text-emerald-400 uppercase tracking-wider">Verified Student</span>
+                <h2 className="text-xl font-bold text-white">Account Active</h2>
               </div>
             </div>
-            <div className="flex flex-col items-end gap-1">
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-500/10 text-blue-300 border border-blue-500/30">
-                Firebase ✓
+            {currentStudent.section && (
+              <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-blue-500/10 text-blue-300 border border-blue-500/30">
+                {currentStudent.section}
               </span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
-                {mongoStatus.connected ? 'MongoDB Synced' : 'Local Backup'}
-              </span>
-            </div>
+            )}
           </div>
 
           <div className="my-6 p-5 rounded-xl bg-slate-900/90 border border-slate-800 flex flex-col gap-4">
-            <div className="flex items-start justify-between">
+            <div className="flex items-start justify-between gap-3">
               <div>
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Student Name</span>
                 <h3 className="text-lg font-bold text-white">{currentStudent.name}</h3>
               </div>
-              <div className="text-right">
+              <div className="text-right shrink-0">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">NIAT Student ID</span>
                 <p className="text-sm font-mono font-bold text-blue-400 bg-blue-500/10 px-2.5 py-1 rounded-lg border border-blue-500/30">
                   {currentStudent.niatId}
                 </p>
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3 pt-3 border-t border-slate-800 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-800 text-xs">
               {currentStudent.phone && (
                 <div>
-                  <span className="text-slate-400">Verified Mobile:</span>
+                  <span className="text-slate-400">Mobile Number:</span>
                   <p className="font-medium text-slate-200 mt-0.5 flex items-center gap-1.5">
                     <Phone className="w-3.5 h-3.5 text-slate-400" />
                     +91 {currentStudent.phone}
@@ -558,7 +580,7 @@ export function StudentLogin({
               )}
               {currentStudent.email && (
                 <div>
-                  <span className="text-slate-400">Verified Email:</span>
+                  <span className="text-slate-400">Registered Email:</span>
                   <p className="font-medium text-slate-200 mt-0.5 flex items-center gap-1.5 break-all">
                     <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     {currentStudent.email}
@@ -596,15 +618,11 @@ export function StudentLogin({
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // RENDER: Login form
+  // RENDER: Login Form (Starts with NIAT ID -> Auto-fill Name & Email -> Phone -> OTP Choice)
   // ═══════════════════════════════════════════════════════════════════════════
 
   return (
     <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-6 bg-[#070b14] relative min-h-[calc(100vh-60px)]">
-
-      {/* reCAPTCHA container — Firebase attaches the invisible/normal widget here */}
-      <div id="recaptcha-container"></div>
-
       <div className="w-full max-w-md glass-panel p-6 sm:p-8 rounded-2xl border border-slate-800 shadow-2xl relative z-10">
 
         {/* ── Top badge ─────────────────────────────────────────────────── */}
@@ -615,7 +633,7 @@ export function StudentLogin({
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-blue-950/60 text-blue-300 border border-blue-800/60">
-              Firebase Auth
+              Roster Protected
             </span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 text-slate-300 border border-slate-700">
               {mongoStatus.checked ? (mongoStatus.connected ? 'MongoDB ✓' : 'Local Fallback') : 'MongoDB...'}
@@ -628,9 +646,9 @@ export function StudentLogin({
           <div className="mb-5 p-3 rounded-xl bg-blue-950/40 border border-blue-500/30 text-blue-200 text-xs flex items-start gap-2.5">
             <Lock className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
             <div>
-              <p className="font-bold text-white">Student Sign-In Required</p>
+              <p className="font-bold text-white">Authorized NIAT Students Only</p>
               <p className="text-[11px] text-slate-300 mt-0.5">
-                Please verify your NIAT student identity to unlock syllabus modules, teacher voice sessions, and the doubt clearing engine.
+                Enter your NIAT Student ID to auto-load your profile, enter your mobile number, and verify via Phone or Email OTP.
               </p>
             </div>
           </div>
@@ -645,36 +663,8 @@ export function StudentLogin({
             Student <span className="text-blue-400">Portal Login</span>
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Choose how you want to verify your identity
+            Start with your NIAT ID • Verify via Phone or Email OTP
           </p>
-        </div>
-
-        {/* ── Method Tab Switcher ────────────────────────────────────────── */}
-        <div className="flex gap-1 p-1 rounded-xl bg-slate-900 border border-slate-800 mb-5">
-          <button
-            type="button"
-            onClick={() => switchMethod(METHOD_PHONE)}
-            className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-              authMethod === METHOD_PHONE
-                ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
-            }`}
-          >
-            <Smartphone className="w-3.5 h-3.5" />
-            Mobile OTP
-          </button>
-          <button
-            type="button"
-            onClick={() => switchMethod(METHOD_EMAIL)}
-            className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-              authMethod === METHOD_EMAIL
-                ? 'bg-red-600 text-white shadow-md shadow-red-600/30'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
-            }`}
-          >
-            <Mail className="w-3.5 h-3.5" />
-            Gmail Sign-In
-          </button>
         </div>
 
         {/* ── Error / Success alerts ─────────────────────────────────────── */}
@@ -692,323 +682,272 @@ export function StudentLogin({
         )}
 
         {/* ══════════════════════════════════════════════════════════════════
-            PHONE OTP TAB
+            STEP 1: NIAT ID -> AUTO-FILL NAME & EMAIL -> PHONE -> OTP CHOICE
         ══════════════════════════════════════════════════════════════════ */}
-        {authMethod === METHOD_PHONE && (
+        {step === 'input' && (
+          <form onSubmit={handleSendOtp} className="space-y-4">
 
-          <>
-            {/* Step: input phone details */}
-            {step === 'input' && (
-              <form onSubmit={handleSendPhoneOtp} className="space-y-4">
-
-                <SharedNameNiatFields
-                  name={name} setName={setName}
-                  niatId={niatId} setNiatId={setNiatId}
-                  setErrorMsg={setErrorMsg}
+            {/* 1. NIAT ID (FIRST FIELD) */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
+                  <IdCard className="w-3.5 h-3.5 text-blue-400" />
+                  1. NIAT Student ID
+                </label>
+                <span className="text-[10px] text-blue-300 font-mono bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20">
+                  e.g. N26H04A0015
+                </span>
+              </div>
+              <div className="relative flex gap-2">
+                <input
+                  type="text"
+                  value={niatId}
+                  onChange={(e) => handleNiatIdChange(e.target.value)}
+                  placeholder="N26H04A0015"
+                  autoFocus
+                  required
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-sm font-mono tracking-wider text-white placeholder-slate-500 uppercase transition-all outline-none"
                 />
-
-                {/* Mobile number */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-200 mb-1.5 flex items-center gap-1.5">
-                    <Phone className="w-3.5 h-3.5 text-emerald-400" />
-                    Mobile Number (SMS OTP)
-                  </label>
-                  <div className="flex rounded-xl bg-slate-900 border border-slate-700 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500 overflow-hidden transition-all">
-                    <span className="px-3.5 py-2.5 bg-slate-800 text-slate-200 text-sm font-semibold border-r border-slate-700 flex items-center">
-                      +91
-                    </span>
-                    <input
-                      type="tel"
-                      value={phone}
-                      onChange={(e) => handlePhoneChange(e.target.value)}
-                      placeholder="9876543210"
-                      maxLength={10}
-                      required
-                      className="w-full px-4 py-2.5 bg-transparent text-sm text-white placeholder-slate-500 outline-none"
-                    />
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Firebase sends a real SMS to this number.
-                  </p>
-                </div>
-
-                {/* reCAPTCHA widget container (visible verification box) */}
-                <div className="flex justify-center my-3 overflow-hidden rounded-lg">
-                  <div id="recaptcha-container"></div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm shadow-md shadow-blue-600/30 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                >
-                  {loading
-                    ? <><RefreshCw className="w-4 h-4 animate-spin" /><span>Sending OTP...</span></>
-                    : <><Smartphone className="w-4 h-4" /><span>Send OTP to Mobile</span><ChevronRight className="w-4 h-4 ml-1" /></>
-                  }
-                </button>
-
-                <RecentStudents list={recentStudents} onFill={handleQuickFill} />
-              </form>
-            )}
-
-            {/* Step: enter OTP */}
-            {step === 'otp' && (
-              <form onSubmit={handleVerifyPhoneOtp} className="space-y-5">
-
-                {/* Target info */}
-                <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between">
-                  <div>
-                    <p className="text-xs text-slate-400">OTP sent to</p>
-                    <p className="text-sm font-semibold text-white">+91 {phone}</p>
-                    <p className="text-[11px] text-blue-400 font-mono mt-0.5">{niatId} • {name}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => { setStep('input'); setErrorMsg(''); setSuccessMsg(''); setConfirmationResult(null); otpSentRef.current = false; }}
-                    className="text-xs text-blue-400 hover:text-blue-300 underline cursor-pointer"
-                  >
-                    Change
-                  </button>
-                </div>
-
-                {/* OTP input */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-200 mb-2 text-center">
-                    Enter 6-Digit OTP
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    pattern="[0-9]*"
-                    value={otpCode}
-                    onChange={(e) => { setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setErrorMsg(''); }}
-                    placeholder="• • • • • •"
-                    maxLength={6}
-                    autoFocus
-                    required
-                    className="w-full text-center tracking-[0.5em] font-mono text-2xl py-3 rounded-xl bg-slate-900 border border-slate-700 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 text-white placeholder-slate-600 transition-all outline-none"
-                  />
-                  <p className="text-[11px] text-slate-500 text-center mt-1.5">
-                    Check your SMS for the 6-digit code.
-                  </p>
-                </div>
-
-                {/* Back / Resend */}
-                <div className="flex items-center justify-between text-xs">
-                  <button type="button" onClick={() => { setStep('input'); setErrorMsg(''); setConfirmationResult(null); otpSentRef.current = false; }} className="text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer">
-                    <ArrowLeft className="w-3.5 h-3.5" />Back
-                  </button>
-                  {resendTimer > 0
-                    ? <span className="text-slate-500">Resend in {resendTimer}s</span>
-                    : <button type="button" disabled={loading} onClick={handleResendPhoneOtp} className="text-blue-400 hover:text-blue-300 font-semibold cursor-pointer disabled:text-slate-500">Resend OTP</button>
-                  }
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={loading || otpCode.length !== 6}
-                  className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm shadow-md shadow-blue-600/30 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-                >
-                  {loading
-                    ? <><RefreshCw className="w-4 h-4 animate-spin" /><span>Verifying...</span></>
-                    : <><ShieldCheck className="w-4 h-4 text-emerald-400" /><span>Verify OTP & Sign In</span></>
-                  }
-                </button>
-              </form>
-            )}
-          </>
-        )}
-
-        {/* ══════════════════════════════════════════════════════════════════
-            GMAIL / EMAIL MAGIC LINK TAB
-        ══════════════════════════════════════════════════════════════════ */}
-        {authMethod === METHOD_EMAIL && (
-
-          <>
-            {/* Step: enter email details and request link */}
-            {step === 'input' && (
-              <form onSubmit={handleSendEmailLink} className="space-y-4">
-
-                <SharedNameNiatFields
-                  name={name} setName={setName}
-                  niatId={niatId} setNiatId={setNiatId}
-                  setErrorMsg={setErrorMsg}
-                />
-
-                {/* Email field */}
-                <div>
-                  <label className="block text-xs font-semibold text-slate-200 mb-1.5 flex items-center gap-1.5">
-                    <Mail className="w-3.5 h-3.5 text-red-400" />
-                    Gmail / Email Address
-                  </label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => { setEmail(e.target.value); setErrorMsg(''); }}
-                    placeholder="student@gmail.com"
-                    required
-                    className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-red-500 focus:ring-1 focus:ring-red-500 text-sm text-white placeholder-slate-500 transition-all outline-none"
-                  />
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Firebase will send a sign-in link to this inbox — no password needed.
-                  </p>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full py-3 px-4 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-sm shadow-md shadow-red-600/30 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                >
-                  {loading
-                    ? <><RefreshCw className="w-4 h-4 animate-spin" /><span>Sending link...</span></>
-                    : <><Mail className="w-4 h-4" /><span>Send Sign-In Link to Gmail</span><ChevronRight className="w-4 h-4 ml-1" /></>
-                  }
-                </button>
-
-                <RecentStudents list={recentStudents} onFill={handleQuickFill} />
-              </form>
-            )}
-
-            {/* Step: link sent — waiting for student to click it */}
-            {step === 'link_sent' && (
-              <div className="space-y-5">
-
-                {/* Gmail inbox illustration */}
-                <div className="flex flex-col items-center gap-3 py-4">
-                  <div className="w-16 h-16 rounded-2xl bg-red-600/10 border border-red-500/30 flex items-center justify-center">
-                    <Mail className="w-8 h-8 text-red-400" />
-                  </div>
-                  <p className="text-sm font-semibold text-white text-center">Check your Gmail inbox</p>
-                  <p className="text-xs text-slate-400 text-center leading-relaxed">
-                    A sign-in link was sent to<br />
-                    <span className="text-blue-300 font-mono font-semibold">{emailForSignIn}</span><br />
-                    Click the link in the email to complete sign-in.
-                  </p>
-                  <p className="text-[11px] text-slate-500 text-center">
-                    The link expires in 1 hour. Check your Spam folder if you don't see it.
-                  </p>
-                </div>
-
-                {/* If opening on a different device, they confirm email here */}
-                <div className="p-4 rounded-xl bg-slate-900/80 border border-slate-700">
-                  <p className="text-[11px] text-slate-400 mb-2">
-                    Clicked the link on a different device? Enter your email to complete sign-in here:
-                  </p>
-                  <form onSubmit={handleConfirmEmail} className="flex gap-2">
-                    <input
-                      type="email"
-                      value={emailForSignIn}
-                      onChange={(e) => setEmailForSignIn(e.target.value)}
-                      placeholder="student@gmail.com"
-                      className="flex-1 px-3 py-2 rounded-lg bg-slate-800 border border-slate-700 focus:border-red-500 focus:ring-1 focus:ring-red-500 text-xs text-white placeholder-slate-500 outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={loading}
-                      className="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold transition-all cursor-pointer disabled:opacity-60 flex items-center gap-1"
-                    >
-                      {loading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
-                      Verify
-                    </button>
-                  </form>
-                </div>
-
                 <button
                   type="button"
-                  onClick={handleResendEmailLink}
-                  className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-2"
+                  onClick={() => lookupNiatId(niatId)}
+                  disabled={rosterChecking || niatId.length < 10}
+                  className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 transition-all cursor-pointer disabled:opacity-50"
                 >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  Send to a different email
+                  {rosterChecking ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Check'}
                 </button>
+              </div>
+
+              {rosterVerified && (
+                <div className="mt-2 px-3 py-1.5 rounded-lg bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 text-[11px] flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 font-medium">
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    Verified Student ({section || 'NIAT'})
+                  </span>
+                  {hallTicketNo && <span className="font-mono text-emerald-400/90">HT: {hallTicketNo}</span>}
+                </div>
+              )}
+            </div>
+
+            {/* 2. Student Name (AUTO-FILLED FROM LIST) */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-200 mb-1.5 flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-blue-400" />
+                2. Student Full Name
+                <span className="text-[10px] font-normal text-slate-400">(Auto-filled)</span>
+              </label>
+              <input
+                type="text"
+                value={name}
+                readOnly
+                placeholder="Auto-fills when NIAT ID is entered"
+                required
+                className="w-full px-4 py-2.5 rounded-xl bg-slate-900/70 border border-slate-800 text-sm text-slate-100 placeholder-slate-500 outline-none cursor-not-allowed"
+              />
+            </div>
+
+            {/* 3. Student Email (AUTO-FILLED FROM LIST) */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-200 mb-1.5 flex items-center gap-1.5">
+                <Mail className="w-3.5 h-3.5 text-blue-400" />
+                3. Registered Email
+                <span className="text-[10px] font-normal text-slate-400">(Auto-filled)</span>
+              </label>
+              <input
+                type="email"
+                value={email}
+                readOnly
+                placeholder="Auto-fills from official NIAT list"
+                required
+                className="w-full px-4 py-2.5 rounded-xl bg-slate-900/70 border border-slate-800 text-sm text-slate-100 placeholder-slate-500 outline-none cursor-not-allowed"
+              />
+            </div>
+
+            {/* 4. Mobile Number (WRITTEN BY USER) */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-200 mb-1.5 flex items-center gap-1.5">
+                <Phone className="w-3.5 h-3.5 text-emerald-400" />
+                4. Mobile Number (+91)
+              </label>
+              <div className="flex rounded-xl bg-slate-900 border border-slate-700 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500 overflow-hidden transition-all">
+                <span className="px-3.5 py-2.5 bg-slate-800 text-slate-200 text-sm font-semibold border-r border-slate-700 flex items-center">
+                  +91
+                </span>
+                <input
+                  type="tel"
+                  value={phone}
+                  onChange={(e) => {
+                    setPhone(e.target.value.replace(/\D/g, '').slice(0, 10));
+                    setErrorMsg('');
+                  }}
+                  placeholder="Enter your 10-digit mobile number"
+                  maxLength={10}
+                  required
+                  className="w-full px-4 py-2.5 bg-transparent text-sm text-white placeholder-slate-500 outline-none"
+                />
+              </div>
+            </div>
+
+            {/* 5. OTP Verification Choice: Phone Number OTP vs Email OTP */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-200 mb-2">
+                5. Choose OTP Verification Method
+              </label>
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-900 border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => switchOtpChannel(VERIFY_PHONE)}
+                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    otpChannel === VERIFY_PHONE
+                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  Phone OTP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchOtpChannel(VERIFY_EMAIL)}
+                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                    otpChannel === VERIFY_EMAIL
+                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  Email OTP
+                </button>
+              </div>
+            </div>
+
+            {/* reCAPTCHA widget container (shown when Phone OTP is selected) */}
+            {otpChannel === VERIFY_PHONE && (
+              <div className="flex justify-center my-2 overflow-hidden rounded-lg">
+                <div id="recaptcha-container"></div>
               </div>
             )}
 
-            {/* Step: cross-device — the user opened the link on a different device */}
-            {step === 'link_confirm' && (
-              <form onSubmit={handleConfirmEmail} className="space-y-4">
-                <div className="p-4 rounded-xl bg-blue-950/40 border border-blue-500/30 text-blue-200 text-xs">
-                  <p className="font-bold text-white mb-1">Complete your sign-in</p>
-                  <p>It looks like you clicked the sign-in link on a different device. Enter the email address you used to request the link.</p>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-200 mb-1.5 flex items-center gap-1.5">
-                    <Mail className="w-3.5 h-3.5 text-red-400" />
-                    Your Email Address
-                  </label>
-                  <input
-                    type="email"
-                    value={emailForSignIn}
-                    onChange={(e) => setEmailForSignIn(e.target.value)}
-                    placeholder="student@gmail.com"
-                    required
-                    autoFocus
-                    className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-red-500 focus:ring-1 focus:ring-red-500 text-sm text-white placeholder-slate-500 outline-none"
-                  />
-                </div>
+            <button
+              type="submit"
+              disabled={loading || !rosterVerified || phone.replace(/\D/g, '').length !== 10}
+              className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm shadow-md shadow-blue-600/30 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {loading ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Sending OTP...</span>
+                </>
+              ) : otpChannel === VERIFY_PHONE ? (
+                <>
+                  <Smartphone className="w-4 h-4" />
+                  <span>Send OTP to Mobile</span>
+                  <ChevronRight className="w-4 h-4 ml-1" />
+                </>
+              ) : (
+                <>
+                  <Mail className="w-4 h-4" />
+                  <span>Send OTP to Email</span>
+                  <ChevronRight className="w-4 h-4 ml-1" />
+                </>
+              )}
+            </button>
+
+            <RecentStudents list={recentStudents} onFill={handleQuickFill} />
+          </form>
+        )}
+
+        {/* ══════════════════════════════════════════════════════════════════
+            STEP 2: ENTER 6-DIGIT OTP (PHONE OR EMAIL)
+        ══════════════════════════════════════════════════════════════════ */}
+        {step === 'otp' && (
+          <form onSubmit={handleVerifyOtp} className="space-y-5">
+
+            {/* Target info */}
+            <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs text-slate-400">
+                  {otpChannel === VERIFY_PHONE ? 'SMS OTP sent to' : 'Email OTP sent to'}
+                </p>
+                <p className="text-sm font-semibold text-white truncate">
+                  {otpChannel === VERIFY_PHONE ? `+91 ${phone}` : email}
+                </p>
+                <p className="text-[11px] text-blue-400 font-mono mt-0.5 truncate">
+                  {niatId} • {name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleBackToInput}
+                className="text-xs text-blue-400 hover:text-blue-300 underline cursor-pointer shrink-0"
+              >
+                Change
+              </button>
+            </div>
+
+            {/* OTP input */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-200 mb-2 text-center">
+                Enter 6-Digit OTP
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
+                value={otpCode}
+                onChange={(e) => { setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setErrorMsg(''); }}
+                placeholder="• • • • • •"
+                maxLength={6}
+                autoFocus
+                required
+                className="w-full text-center tracking-[0.5em] font-mono text-2xl py-3 rounded-xl bg-slate-900 border border-slate-700 focus:border-blue-500 focus:ring-2 focus:ring-blue-500 text-white placeholder-slate-600 transition-all outline-none"
+              />
+              <p className="text-[11px] text-slate-500 text-center mt-1.5">
+                {otpChannel === VERIFY_PHONE
+                  ? 'Check your SMS for the 6-digit verification code.'
+                  : `Check ${email} for the 6-digit verification code.`}
+              </p>
+            </div>
+
+            {/* Back / Resend */}
+            <div className="flex items-center justify-between text-xs">
+              <button
+                type="button"
+                onClick={handleBackToInput}
+                className="text-slate-400 hover:text-white flex items-center gap-1 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />Back
+              </button>
+              {resendTimer > 0 ? (
+                <span className="text-slate-500">Resend in {resendTimer}s</span>
+              ) : (
                 <button
-                  type="submit"
+                  type="button"
                   disabled={loading}
-                  className="w-full py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-semibold text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  onClick={handleBackToInput}
+                  className="text-blue-400 hover:text-blue-300 font-semibold cursor-pointer disabled:text-slate-500"
                 >
-                  {loading
-                    ? <><RefreshCw className="w-4 h-4 animate-spin" /><span>Signing in...</span></>
-                    : <><ShieldCheck className="w-4 h-4 text-emerald-400" /><span>Complete Sign-In</span></>
-                  }
+                  Resend OTP
                 </button>
-              </form>
-            )}
-          </>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || otpCode.length !== 6}
+              className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm shadow-md shadow-blue-600/30 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {loading ? (
+                <><RefreshCw className="w-4 h-4 animate-spin" /><span>Verifying...</span></>
+              ) : (
+                <><ShieldCheck className="w-4 h-4 text-emerald-400" /><span>Verify OTP & Sign In</span></>
+              )}
+            </button>
+          </form>
         )}
 
       </div>
     </div>
-  );
-}
-
-// ─── Shared sub-components ────────────────────────────────────────────────────
-
-function SharedNameNiatFields({ name, setName, niatId, setNiatId, setErrorMsg }) {
-  return (
-    <>
-      {/* Student Name */}
-      <div>
-        <label className="block text-xs font-semibold text-slate-200 mb-1.5 flex items-center gap-1.5">
-          <User className="w-3.5 h-3.5 text-blue-400" />
-          Student Full Name
-        </label>
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => { setName(e.target.value); setErrorMsg(''); }}
-          placeholder="e.g. Rahul Sharma"
-          required
-          className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-sm text-white placeholder-slate-500 transition-all outline-none"
-        />
-      </div>
-
-      {/* NIAT ID */}
-      <div>
-        <div className="flex items-center justify-between mb-1.5">
-          <label className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-            <IdCard className="w-3.5 h-3.5 text-blue-400" />
-            NIAT Student ID
-          </label>
-          <span className="text-[10px] text-blue-300 font-mono bg-blue-500/10 px-2 py-0.5 rounded border border-blue-500/20">
-            Format: N26H04A0123
-          </span>
-        </div>
-        <input
-          type="text"
-          value={niatId}
-          onChange={(e) => { setNiatId(e.target.value.toUpperCase().trim()); setErrorMsg(''); }}
-          placeholder="N26H04A0123"
-          required
-          className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 text-sm font-mono tracking-wider text-white placeholder-slate-500 uppercase transition-all outline-none"
-        />
-      </div>
-    </>
   );
 }
 
@@ -1028,8 +967,7 @@ function RecentStudents({ list, onFill }) {
             className="px-2 py-1 rounded-md bg-slate-900 border border-slate-800 hover:border-blue-500/60 text-[11px] text-slate-300 hover:text-white transition-all cursor-pointer flex items-center gap-1"
           >
             <span className="text-blue-400 font-mono font-semibold">{std.niatId}</span>
-            <span className="text-slate-500">•</span>
-            <span>{std.name}</span>
+            <span className="truncate max-w-[90px]">{std.name}</span>
           </button>
         ))}
       </div>

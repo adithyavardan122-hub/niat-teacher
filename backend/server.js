@@ -6,7 +6,9 @@ import { fileURLToPath } from 'url';
 import multer from 'multer';
 import 'dotenv/config';
 import { connectDB } from './db.js';
+import { loadRoster } from './rosterService.js';
 import authRoutes from './routes/authRoutes.js';
+import { verifySmtpConnection } from './services/emailService.js';
 
 
 const __filename = fileURLToPath(import.meta.url);
@@ -305,5 +307,7 @@ app.use((_req, res) => {
 app.listen(PORT, async () => {
   console.log(`✅ NIAT Backend (Express) running on port ${PORT}`);
   console.log(`   CORS origins: ${ALLOWED_ORIGINS.join(', ')}`);
+  loadRoster();
   await connectDB();
+  await verifySmtpConnection();
 });

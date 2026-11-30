@@ -1,12 +1,16 @@
 [
   {
     "id": "std_1795503228616",
-    "name": "Rahul Sharma",
-    "niatId": "N26H04A0123",
+    "name": "D Adithya vardan",
+    "niatId": "N26H04A0015",
     "phone": "9876543210",
     "department": "B.Tech - Artificial Intelligence & Data Science",
     "batch": "2024-2028",
-    "lastLogin": "2026-11-24T06:54:02.210Z",
-    "createdAt": "2026-11-24T06:53:48.615Z"
+    "lastLogin": "2026-11-30T16:28:45.763Z",
+    "createdAt": "2026-11-24T06:53:48.615Z",
+    "email": "adithyavardan122@gmail.com",
+    "section": "NIAT-1",
+    "hallTicketNo": "261105B305015",
+    "applicationId": "APP-984-2026-00707"
   }
 ]
