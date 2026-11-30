@@ -17,6 +17,15 @@ import {
   Smartphone,
 } from './icons.jsx';
 import { sendFirebasePhoneOtp } from './firebaseConfig.js';
+import niatRosterData from './data/niatRoster.json';
+
+// Instant O(1) client-side roster map for zero-latency NIAT ID auto-fill
+const ROSTER_MAP = new Map(
+  (Array.isArray(niatRosterData) ? niatRosterData : []).map((s) => [
+    String(s.niatId || '').trim().toUpperCase(),
+    s,
+  ])
+);
 
 // Verification method choices: 'phone' | 'email'
 const VERIFY_PHONE = 'phone';
@@ -173,7 +182,8 @@ export function StudentLogin({
 
   /**
    * Look up NIAT ID against the official student roster.
-   * Automatically fills Name, Email, Section, Hall Ticket, and saved Phone.
+   * Instantly auto-fills Name, Email, Section, Hall Ticket from local roster,
+   * and syncs any previously saved Phone number from the backend/MongoDB.
    */
   const lookupNiatId = async (rawId) => {
     const cleanId = String(rawId || '').trim().toUpperCase();
@@ -181,6 +191,18 @@ export function StudentLogin({
       setRosterVerified(false);
       setRosterCheckedId('');
       return null;
+    }
+
+    const localMatch = ROSTER_MAP.get(cleanId);
+    if (localMatch) {
+      setRosterCheckedId(cleanId);
+      setRosterVerified(true);
+      setName(localMatch.name || '');
+      setEmail(localMatch.email || '');
+      setSection(localMatch.section || '');
+      setHallTicketNo(localMatch.hallTicketNo || '');
+      setApplicationId(localMatch.applicationId || '');
+      setErrorMsg('');
     }
 
     setRosterChecking(true);
@@ -206,7 +228,7 @@ export function StudentLogin({
         }
         setErrorMsg('');
         return data.student;
-      } else {
+      } else if (!localMatch) {
         setRosterVerified(false);
         setName('');
         setEmail('');
@@ -221,9 +243,15 @@ export function StudentLogin({
         }
         return null;
       }
+      return localMatch;
     } catch {
+      if (localMatch) {
+        return localMatch;
+      }
       setRosterVerified(false);
-      setErrorMsg('Unable to reach server to verify NIAT ID. Please ensure the backend is running.');
+      if (cleanId.length >= 11) {
+        setErrorMsg('NIAT ID not found in the official student list.');
+      }
       return null;
     } finally {
       setRosterChecking(false);
@@ -236,7 +264,16 @@ export function StudentLogin({
     setErrorMsg('');
     setSuccessMsg('');
 
-    if (clean !== rosterCheckedId) {
+    const instantMatch = ROSTER_MAP.get(clean);
+    if (instantMatch) {
+      setRosterCheckedId(clean);
+      setRosterVerified(true);
+      setName(instantMatch.name || '');
+      setEmail(instantMatch.email || '');
+      setSection(instantMatch.section || '');
+      setHallTicketNo(instantMatch.hallTicketNo || '');
+      setApplicationId(instantMatch.applicationId || '');
+    } else if (clean !== rosterCheckedId) {
       setRosterVerified(false);
       setName('');
       setEmail('');
@@ -249,7 +286,7 @@ export function StudentLogin({
     if (clean.length >= 10) {
       lookupTimerRef.current = setTimeout(() => {
         lookupNiatId(clean);
-      }, 250);
+      }, 200);
     }
   };
 
