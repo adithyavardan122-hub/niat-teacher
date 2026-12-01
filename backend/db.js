@@ -34,13 +34,15 @@ export async function connectDB() {
 }
 
 export function getMongoStatus() {
-  const hasPlaceholder = MONGODB_URI.includes('<db_password>');
+  const activeUri = process.env.MONGO_URI || process.env.MONGODB_URI || MONGODB_URI;
+  const hasPlaceholder = activeUri.includes('<db_password>') || activeUri.includes('PASSWORD@');
+  const connected = mongoose.connection.readyState === 1;
   return {
-    connected: isMongoConnected && mongoose.connection.readyState === 1,
+    connected,
     state: mongoose.connection.readyState,
-    needsPassword: hasPlaceholder,
-    cluster: 'Atlas (ac-vohtcnu-shard)',
-    uri: MONGODB_URI.replace(/\/\/([^:]+):([^@]+)@/, '//$1:****@'),
+    needsPassword: hasPlaceholder && !connected,
+    cluster: mongoose.connection.host || 'Atlas',
+    uri: activeUri.replace(/\/\/([^:]+):([^@]+)@/, '//$1:****@'),
   };
 }
 

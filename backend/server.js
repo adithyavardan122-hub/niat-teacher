@@ -4,8 +4,9 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
+import mongoose from 'mongoose';
 import 'dotenv/config';
-import { connectDB } from './db.js';
+import connectDB from './config/db.js';
 import { loadRoster } from './rosterService.js';
 import authRoutes from './routes/authRoutes.js';
 import { verifySmtpConnection } from './services/emailService.js';
@@ -26,6 +27,7 @@ const ALLOWED_ORIGINS = [
   'http://127.0.0.1:3000',
   'http://127.0.0.1:5173',
   'http://127.0.0.1:5174',
+  'https://YOUR-VERCEL-DOMAIN.vercel.app',
 ].filter(Boolean);
 
 app.use(cors({
@@ -232,19 +234,24 @@ app.use('/uploads', express.static(path.join(__dirname, 'public', 'uploads')));
 
 // ─── ROUTES ──────────────────────────────────────────────────────────────────
 
-// Health check
-app.get('/api/health', (_req, res) => {
+// Root ping
+app.get('/', (_req, res) => {
   res.json({
-    status: 'ok',
-    service: 'NIAT Autonomous AI Teachers Backend',
-    deployedOn: 'Render',
-    timestamp: new Date().toISOString(),
+    success: true,
+    message: 'Backend is running',
+    database: 'Check /api/health',
   });
 });
 
-// Root ping
-app.get('/', (_req, res) => {
-  res.json({ message: 'NIAT Teachers Backend API is running.' });
+// Database & service health check
+app.get('/api/health', (_req, res) => {
+  res.json({
+    success: true,
+    status: 'ok',
+    service: 'NIAT Autonomous AI Teachers Backend',
+    database: mongoose.connection.readyState === 1 ? 'Connected' : 'Disconnected',
+    timestamp: new Date().toISOString(),
+  });
 });
 
 // GET /api/subjects
@@ -304,10 +311,20 @@ app.use((_req, res) => {
 });
 
 // ─── START ───────────────────────────────────────────────────────────────────
-app.listen(PORT, async () => {
-  console.log(`✅ NIAT Backend (Express) running on port ${PORT}`);
-  console.log(`   CORS origins: ${ALLOWED_ORIGINS.join(', ')}`);
-  loadRoster();
-  await connectDB();
-  await verifySmtpConnection();
-});
+async function startServer() {
+  try {
+    loadRoster();
+    await connectDB();
+    await verifySmtpConnection();
+
+    app.listen(PORT, () => {
+      console.log(`✅ NIAT Backend (Express) running on port ${PORT}`);
+      console.log(`   CORS origins: ${ALLOWED_ORIGINS.join(', ')}`);
+    });
+  } catch (error) {
+    console.error('Server startup failed:', error.message);
+    process.exit(1);
+  }
+}
+
+startServer();
