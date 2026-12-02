@@ -74,12 +74,15 @@ export function StudentLogin({
   const [mongoStatus, setMongoStatus]       = useState({ connected: false, checked: false });
   const [recentStudents, setRecentStudents] = useState([]);
 
-  const API_URL = (
+  const rawApiUrl = (
     import.meta.env.VITE_API_URL ||
     import.meta.env.VITE_API_BASE_URL ||
     apiBaseUrl ||
     (import.meta.env.DEV ? '' : 'http://localhost:5000')
   ).replace(/\/+$/, '');
+
+  const hasPlaceholderUrl = /your-backend\.onrender\.com/i.test(rawApiUrl);
+  const API_URL = hasPlaceholderUrl && import.meta.env.DEV ? '' : rawApiUrl;
 
   /**
    * Safely parse JSON from a fetch Response, throwing a clear message if HTML
