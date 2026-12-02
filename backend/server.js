@@ -245,8 +245,9 @@ app.get('/', (_req, res) => {
 
 // Database & service health check
 app.get('/api/health', (_req, res) => {
-  res.json({
+  res.status(200).json({
     success: true,
+    message: 'Backend is running',
     status: 'ok',
     service: 'NIAT Autonomous AI Teachers Backend',
     database: mongoose.connection.readyState === 1 ? 'Connected' : 'Disconnected',
