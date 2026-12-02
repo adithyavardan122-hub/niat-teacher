@@ -313,19 +313,14 @@ app.use((_req, res) => {
 
 // ─── START ───────────────────────────────────────────────────────────────────
 async function startServer() {
-  try {
-    loadRoster();
-    await connectDB();
-    await verifySmtpConnection();
+  loadRoster();
+  await connectDB();
+  await verifySmtpConnection();
 
-    app.listen(PORT, () => {
-      console.log(`✅ NIAT Backend (Express) running on port ${PORT}`);
-      console.log(`   CORS origins: ${ALLOWED_ORIGINS.join(', ')}`);
-    });
-  } catch (error) {
-    console.error('Server startup failed:', error.message);
-    process.exit(1);
-  }
+  app.listen(PORT, () => {
+    console.log(`✅ NIAT Backend (Express) running on port ${PORT}`);
+    console.log(`   CORS origins: ${ALLOWED_ORIGINS.join(', ')}`);
+  });
 }
 
 startServer();
