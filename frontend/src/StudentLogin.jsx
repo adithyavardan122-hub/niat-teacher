@@ -456,6 +456,14 @@ export function StudentLogin({
         verifierRef.current = null;
         isRenderedRef.current = false;
       }
+      if (err.code === 'auth/billing-not-enabled') {
+        setOtpChannel(VERIFY_EMAIL);
+        setErrorMsg(
+          'Firebase Phone SMS requires the Blaze billing plan. Switched to Email OTP — click "Send OTP to Email" to sign in free.'
+        );
+        return;
+      }
+
       const msg =
         err.code === 'auth/invalid-phone-number' ? 'Invalid phone number. Enter a valid 10-digit Indian number.' :
         err.code === 'auth/too-many-requests'     ? 'Too many requests. Wait a few minutes and try again.' :
