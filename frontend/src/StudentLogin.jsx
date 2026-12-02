@@ -78,8 +78,28 @@ export function StudentLogin({
     import.meta.env.VITE_API_URL ||
     import.meta.env.VITE_API_BASE_URL ||
     apiBaseUrl ||
-    'http://localhost:5000'
+    (import.meta.env.DEV ? '' : 'http://localhost:5000')
   ).replace(/\/+$/, '');
+
+  /**
+   * Safely parse JSON from a fetch Response, throwing a clear message if HTML
+   * (e.g. <!DOCTYPE html> from a frontend/404/502 page) is returned.
+   */
+  const safeParseJson = async (res) => {
+    const text = await res.text();
+    if (!text) {
+      throw new Error(`Backend returned an empty response (status ${res.status}).`);
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      const target = API_URL || window.location.origin;
+      throw new Error(
+        `Backend returned HTML instead of JSON (status ${res.status}) from ${target}. ` +
+        `Check that the backend is running and VITE_API_URL points to your Render/Express backend URL.`
+      );
+    }
+  };
 
   // ── StrictMode-safe reCAPTCHA setup & cleanup ──────────────────────────────
   const setupRecaptcha = async () => {
@@ -213,7 +233,7 @@ export function StudentLogin({
         body: JSON.stringify({ niatId: cleanId }),
       });
 
-      const data = await res.json();
+      const data = await safeParseJson(res);
       setRosterCheckedId(cleanId);
 
       if (res.ok && data?.found && data?.allowed && data.student) {
@@ -342,7 +362,7 @@ export function StudentLogin({
       body: JSON.stringify({ phone: cleanPhone, name: cleanName, niatId: cleanNiatId, email, section, hallTicketNo, applicationId }),
     });
 
-    const sb = await storeRes.json();
+    const sb = await safeParseJson(storeRes);
     if (!storeRes.ok) throw new Error(sb?.error || 'Failed to store student record.');
 
     const finalStudent = {
@@ -419,7 +439,7 @@ export function StudentLogin({
           }),
         });
 
-        const data = await res.json();
+        const data = await safeParseJson(res);
         if (!res.ok || !data?.success) {
           throw new Error(data?.error || 'Failed to send Email OTP.');
         }
@@ -496,10 +516,7 @@ export function StudentLogin({
           }),
         });
 
-        const verifyText = await verifyRes.text();
-        let verifyData;
-        try { verifyData = JSON.parse(verifyText); }
-        catch { throw new Error(`Backend returned non-JSON (${verifyRes.status}). Is the backend running?`); }
+        const verifyData = await safeParseJson(verifyRes);
 
         if (!verifyRes.ok || !verifyData?.success) {
           throw new Error(verifyData?.error || `Backend error: ${verifyRes.status}`);
@@ -528,7 +545,7 @@ export function StudentLogin({
           }),
         });
 
-        const data = await res.json();
+        const data = await safeParseJson(res);
         if (!res.ok || !data?.success) {
           throw new Error(data?.error || 'Email OTP verification failed.');
         }
