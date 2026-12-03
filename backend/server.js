@@ -238,8 +238,7 @@ app.use('/uploads', express.static(path.join(__dirname, 'public', 'uploads')));
 app.get('/', (_req, res) => {
   res.json({
     success: true,
-    message: 'Backend is running',
-    database: 'Check /api/health',
+    message: 'Backend is running successfully',
   });
 });
 
@@ -247,7 +246,7 @@ app.get('/', (_req, res) => {
 app.get('/api/health', (_req, res) => {
   res.status(200).json({
     success: true,
-    message: 'Backend is running',
+    message: 'API is working',
     status: 'ok',
     service: 'NIAT Autonomous AI Teachers Backend',
     database: mongoose.connection.readyState === 1 ? 'Connected' : 'Disconnected',
@@ -317,7 +316,7 @@ async function startServer() {
   await connectDB();
   await verifySmtpConnection();
 
-  app.listen(PORT, () => {
+  app.listen(PORT, '0.0.0.0', () => {
     console.log(`✅ NIAT Backend (Express) running on port ${PORT}`);
     console.log(`   CORS origins: ${ALLOWED_ORIGINS.join(', ')}`);
   });
