@@ -1,22 +1,22 @@
 /* ==========================================================================
-   NIAT Academic Portal — Professional University Interface Design System
-   Human-crafted typography, institutional palette, crisp high-contrast colors
+   NIAT Academic Portal — Crisp White & Black Institutional Design System
+   Clean white blocks, high-contrast black/slate typography, academic blue
    ========================================================================== */
 
 :root {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Inter', 'Plus Jakarta Sans', sans-serif;
-  color-scheme: dark;
-  --bg-main: #090d16;
-  --bg-surface: #0f172a;
-  --bg-card: #131c31;
-  --border-subtle: #1e293b;
-  --border-light: rgba(255, 255, 255, 0.1);
-  --text-primary: #ffffff;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
-  --niat-blue: #2563eb;
-  --niat-blue-hover: #3b82f6;
-  --niat-emerald: #10b981;
+  color-scheme: light;
+  --bg-main: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-card: #ffffff;
+  --border-subtle: #e2e8f0;
+  --border-light: #cbd5e1;
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --niat-blue: #1d4ed8;
+  --niat-blue-hover: #2563eb;
+  --niat-emerald: #059669;
 }
 
 *,
@@ -29,60 +29,56 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background-color: #070b14;
-  color: #f1f5f9;
+  background-color: #f8fafc;
+  color: #0f172a;
   min-height: 100vh;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background-image:
-    linear-gradient(rgba(7, 11, 20, 0.98), rgba(7, 11, 20, 0.98)),
-    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+    linear-gradient(rgba(248, 250, 252, 0.96), rgba(248, 250, 252, 0.96)),
+    linear-gradient(to right, rgba(15, 23, 42, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, 0.035) 1px, transparent 1px);
   background-size: 100% 100%, 40px 40px, 40px 40px;
 }
 
-/* Institutional Panels & Cards (No AI neon glow) */
+/* Crisp White Institutional Blocks & Cards */
 .glass-panel {
-  background: rgba(12, 18, 32, 0.92);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 4px 24px -1px rgba(0, 0, 0, 0.45);
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 4px 24px -2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
 }
 
 .glass-card {
-  background: rgba(15, 23, 42, 0.85);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .glass-card:hover {
-  border-color: rgba(59, 130, 246, 0.4);
-  box-shadow: 0 6px 20px -2px rgba(15, 23, 42, 0.6);
+  border-color: #2563eb;
+  box-shadow: 0 8px 24px -4px rgba(37, 99, 235, 0.12), 0 2px 6px rgba(15, 23, 42, 0.04);
   transform: translateY(-2px);
 }
 
-/* Clean, Human-Crafted Typography (No exaggerated AI rainbow gradients) */
+/* Crisp High-Contrast Headings */
 .gradient-text {
-  background: linear-gradient(180deg, #ffffff 0%, #e2e8f0 60%, #93c5fd 100%);
+  background: linear-gradient(180deg, #0f172a 0%, #1e293b 70%, #1d4ed8 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
 .gradient-text-cyan {
-  background: linear-gradient(180deg, #ffffff 0%, #bae6fd 60%, #38bdf8 100%);
+  background: linear-gradient(180deg, #0f172a 0%, #1d4ed8 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
 .gradient-text-amber {
-  background: linear-gradient(180deg, #fef3c7 0%, #fde68a 60%, #f59e0b 100%);
+  background: linear-gradient(180deg, #92400e 0%, #d97706 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -90,24 +86,24 @@ body {
 
 /* Subtle Institutional Focus & Highlights */
 .neon-glow-cyan {
-  box-shadow: 0 0 16px rgba(37, 99, 235, 0.25);
-  border-color: rgba(37, 99, 235, 0.5);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  border-color: #2563eb;
 }
 
 .neon-glow-magenta,
 .neon-glow-purple {
-  box-shadow: 0 0 16px rgba(79, 70, 229, 0.25);
-  border-color: rgba(99, 102, 241, 0.5);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+  border-color: #4f46e5;
 }
 
 .neon-glow-emerald {
-  box-shadow: 0 0 16px rgba(16, 185, 129, 0.25);
-  border-color: rgba(16, 185, 129, 0.5);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15);
+  border-color: #10b981;
 }
 
 .neon-glow-amber {
-  box-shadow: 0 0 16px rgba(245, 158, 11, 0.25);
-  border-color: rgba(245, 158, 11, 0.5);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.15);
+  border-color: #f59e0b;
 }
 
 /* Custom scrollbars */
@@ -117,14 +113,14 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #090d16;
+  background: #f1f5f9;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
+  background: #cbd5e1;
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: #94a3b8;
 }

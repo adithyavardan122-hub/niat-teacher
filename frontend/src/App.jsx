@@ -50,9 +50,43 @@ export function App() {
     }
   });
 
-  // Protected navigation handler: blocks unauthorized access to features
+  // Admin-only access state (never visible to normal students)
+  const [isAdmin, setIsAdmin] = useState(() => {
+    try {
+      return sessionStorage.getItem('niat_admin_unlocked') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [showAdminGate, setShowAdminGate] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('admin') === '1' || window.location.hash === '#admin';
+  });
+  const [adminPasscodeInput, setAdminPasscodeInput] = useState('');
+  const [adminGateError, setAdminGateError] = useState('');
+
+  const handleUnlockAdmin = (e) => {
+    e.preventDefault();
+    if (adminPasscodeInput.trim() === 'NIAT@ADMIN2026') {
+      setIsAdmin(true);
+      try { sessionStorage.setItem('niat_admin_unlocked', '1'); } catch {}
+      setShowAdminGate(false);
+      setAdminPasscodeInput('');
+      setAdminGateError('');
+      setActiveTab('admin');
+    } else {
+      setAdminGateError('Invalid admin passcode.');
+    }
+  };
+
+  // Protected navigation handler: blocks unauthorized access to features & admin portal
   const navigateTab = (target) => {
-    if (!currentStudent && target !== 'login') {
+    if (target === 'admin' && !isAdmin) {
+      setActiveTab(currentStudent ? 'landing' : 'login');
+      return;
+    }
+    if (!currentStudent && target !== 'login' && !(target === 'admin' && isAdmin)) {
       setActiveTab('login');
       return;
     }
@@ -597,65 +631,67 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col font-sans selection:bg-blue-600 selection:text-white">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans selection:bg-blue-600 selection:text-white">
       {/* Top Navigation */}
-      <header className="sticky top-0 z-50 glass-panel border-b border-slate-800/80 px-6 py-3 flex items-center justify-between">
+      <header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-slate-200 px-6 py-3 flex items-center justify-between shadow-xs">
         <div
           onClick={() => navigateTab('landing')}
           className="flex items-center gap-3 cursor-pointer group"
         >
-          <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shadow-md shadow-blue-600/30 group-hover:scale-105 transition-transform">
-            <GraduationCap className="w-6 h-6 text-white" />
+          <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shadow-sm group-hover:scale-105 transition-transform">
+            <GraduationCap className="w-6 h-6 text-slate-900" />
           </div>
           <div>
             <h1 className="text-xl font-bold tracking-tight flex items-center gap-2">
-              <span className="text-white font-black tracking-tight">NIAT ACADEMY</span>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-500/10 text-blue-400 font-semibold border border-blue-500/30">STUDENT PORTAL</span>
+              <span className="text-slate-900 font-black tracking-tight">NIAT ACADEMY</span>
+              <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-semibold border border-blue-200">STUDENT PORTAL</span>
             </h1>
-            <p className="text-[11px] text-slate-400">Autonomous Faculty Doubt Clarification Platform</p>
+            <p className="text-[11px] text-slate-500">Autonomous Faculty Doubt Clarification Platform</p>
           </div>
         </div>
 
         {/* Navigation links */}
-        <nav className="hidden md:flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-slate-800">
+        <nav className="hidden md:flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200">
           <button
             onClick={() => navigateTab('landing')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTab === 'landing' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-300 hover:text-white hover:bg-slate-800/60'}`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTab === 'landing' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-white'}`}
           >
             Home
           </button>
           <button
             onClick={() => navigateTab('dashboard')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTab === 'dashboard' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-300 hover:text-white hover:bg-slate-800/60'}`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTab === 'dashboard' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-white'}`}
           >
             Dashboard
           </button>
           <button
             onClick={() => navigateTab('subjects')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTab === 'subjects' || activeTab === 'sections' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-300 hover:text-white hover:bg-slate-800/60'}`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTab === 'subjects' || activeTab === 'sections' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-white'}`}
           >
             Syllabus & Subjects
           </button>
           <button
             onClick={() => navigateTab('chat')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTab === 'chat' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-300 hover:text-white hover:bg-slate-800/60'}`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTab === 'chat' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-white'}`}
           >
             AI Chatroom
           </button>
           <button
             onClick={() => setActiveTab('login')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${activeTab === 'login' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-300 hover:text-white hover:bg-slate-800/60'}`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${activeTab === 'login' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900 hover:bg-white'}`}
           >
-            <User className="w-3.5 h-3.5 text-blue-400" />
+            <User className="w-3.5 h-3.5 text-current" />
             {currentStudent ? 'Student Account' : 'Student Login'}
           </button>
-          <button
-            onClick={() => navigateTab('admin')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${activeTab === 'admin' ? 'bg-slate-800 text-blue-300 border border-blue-500/30' : 'text-slate-400 hover:text-white hover:bg-slate-800/60'}`}
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-blue-400" />
-            Admin Portal
-          </button>
+          {isAdmin && (
+            <button
+              onClick={() => navigateTab('admin')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${activeTab === 'admin' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-700 hover:text-slate-900 hover:bg-white'}`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
+              Admin Portal
+            </button>
+          )}
         </nav>
 
         {/* User quick status & Start button */}
@@ -664,22 +700,22 @@ export function App() {
             <div className="flex items-center gap-2">
               <div
                 onClick={() => setActiveTab('login')}
-                className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 hover:border-blue-500 cursor-pointer transition-all shadow-sm group"
+                className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 hover:border-blue-500 cursor-pointer transition-all shadow-xs group"
                 title="Click to view student account"
               >
-                <div className="w-6 h-6 rounded-lg bg-blue-600 flex items-center justify-center text-[11px] font-bold text-white uppercase shadow">
+                <div className="w-6 h-6 rounded-lg bg-blue-600 flex items-center justify-center text-[11px] font-bold text-white uppercase shadow-xs">
                   {currentStudent.name ? currentStudent.name[0] : 'S'}
                 </div>
                 <div className="text-left hidden sm:block leading-tight">
-                  <p className="text-xs font-bold text-white group-hover:text-blue-300 transition-colors">
+                  <p className="text-xs font-bold text-slate-900 group-hover:text-blue-700 transition-colors">
                     {currentStudent.name}
                   </p>
-                  <p className="text-[10px] font-mono text-blue-400">{currentStudent.niatId}</p>
+                  <p className="text-[10px] font-mono text-blue-600">{currentStudent.niatId}</p>
                 </div>
               </div>
               <button
                 onClick={handleLogout}
-                className="p-2 rounded-xl bg-slate-800/80 hover:bg-red-500/10 hover:border-red-500/40 hover:text-red-400 border border-slate-700 text-slate-400 transition-all cursor-pointer"
+                className="p-2 rounded-xl bg-white hover:bg-red-50 hover:border-red-300 hover:text-red-600 border border-slate-200 text-slate-500 transition-all cursor-pointer"
                 title="Sign Out"
               >
                 <LogOut className="w-3.5 h-3.5" />
@@ -695,7 +731,7 @@ export function App() {
             </button>
           )}
 
-          <div className="hidden lg:flex items-center gap-2 px-3 py-1 rounded-full bg-slate-800/80 border border-slate-700/60 text-xs text-slate-300">
+          <div className="hidden lg:flex items-center gap-2 px-3 py-1 rounded-full bg-slate-100 border border-slate-300 text-xs text-slate-700">
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
             <span>Faculty Voice Engine Online</span>
           </div>
@@ -749,11 +785,11 @@ export function App() {
                       <span>Exclusively for NIAT Engineering Students</span>
                     </div>
 
-                    <h1 className="text-4xl sm:text-6xl font-black tracking-tight leading-tight sm:leading-none mb-6 text-white">
+                    <h1 className="text-4xl sm:text-6xl font-black tracking-tight leading-tight sm:leading-none mb-6 text-slate-900">
                       NIAT Faculty <span className="text-blue-400">Doubt Clarification</span> <br className="hidden sm:inline" /> Academic Platform
                     </h1>
 
-                    <p className="text-base sm:text-lg text-slate-300 max-w-2xl mx-auto mb-10 leading-relaxed font-normal">
+                    <p className="text-base sm:text-lg text-slate-700 max-w-2xl mx-auto mb-10 leading-relaxed font-normal">
                       Ask doubts directly to your course faculty, verify complex algorithms, debug code, and listen to step-by-step explanations in certified faculty voices.
                     </p>
 
@@ -768,7 +804,7 @@ export function App() {
 
                       <button
                         onClick={() => navigateTab('login')}
-                        className="px-6 py-3.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-100 font-semibold border border-slate-700 transition-all flex items-center gap-2 text-sm cursor-pointer shadow-sm"
+                        className="px-6 py-3.5 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-semibold border border-slate-300 transition-all flex items-center gap-2 text-sm cursor-pointer shadow-sm"
                       >
                         <IdCard className="w-4 h-4 text-blue-400" />
                         <span>Student ID: {currentStudent.niatId}</span>
@@ -783,7 +819,7 @@ export function App() {
                             navigateTab('chat');
                           }
                         }}
-                        className="px-6 py-3.5 rounded-xl glass-card hover:bg-slate-800/80 text-slate-200 font-medium border border-slate-700/80 transition-all flex items-center gap-2 text-sm cursor-pointer"
+                        className="px-6 py-3.5 rounded-xl glass-card hover:bg-slate-100 text-slate-800 font-medium border border-slate-300 transition-all flex items-center gap-2 text-sm cursor-pointer"
                       >
                         <Volume2 className="w-4 h-4 text-blue-400" />
                         <span>Talk to Narendra Sir (Maths Voice)</span>
@@ -798,7 +834,7 @@ export function App() {
                             navigateTab('chat');
                           }
                         }}
-                        className="px-6 py-3.5 rounded-xl glass-card hover:bg-slate-800/80 text-slate-200 font-medium border border-slate-700/80 transition-all flex items-center gap-2 text-sm cursor-pointer"
+                        className="px-6 py-3.5 rounded-xl glass-card hover:bg-slate-100 text-slate-800 font-medium border border-slate-300 transition-all flex items-center gap-2 text-sm cursor-pointer"
                       >
                         <Volume2 className="w-4 h-4 text-emerald-400" />
                         <span>Talk to Atifa Mam (Python Voice)</span>
@@ -818,7 +854,7 @@ export function App() {
                           />
                           <div>
                             <div className="flex items-center gap-1.5 mb-0.5">
-                              <span className="text-sm font-bold text-white">Sujan Sir</span>
+                              <span className="text-sm font-bold text-slate-900">Sujan Sir</span>
                               <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 font-medium border border-blue-500/30">
                                 Web Dev
                               </span>
@@ -842,7 +878,7 @@ export function App() {
                               const w = subjects.find(s => s.id === 'webdev') || subjects[0];
                               if (w) { setSelectedSubject(w); handleSelectTopicSection(w.sections[0], w); setActiveTab('chat'); }
                             }}
-                            className="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-blue-300 border border-blue-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                            className="py-2 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-blue-300 border border-blue-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
                             <span>Chat</span>
@@ -860,7 +896,7 @@ export function App() {
                           />
                           <div>
                             <div className="flex items-center gap-1.5 mb-0.5">
-                              <span className="text-sm font-bold text-white">Atifa Mam</span>
+                              <span className="text-sm font-bold text-slate-900">Atifa Mam</span>
                               <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-medium border border-emerald-500/30">
                                 Programming
                               </span>
@@ -884,7 +920,7 @@ export function App() {
                               const p = subjects.find(s => s.id === 'programming') || subjects[1];
                               if (p) { setSelectedSubject(p); handleSelectTopicSection(p.sections[0], p); setActiveTab('chat'); }
                             }}
-                            className="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                            className="py-2 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
                             <span>Chat</span>
@@ -902,7 +938,7 @@ export function App() {
                           />
                           <div>
                             <div className="flex items-center gap-1.5 mb-0.5">
-                              <span className="text-sm font-bold text-white">Kavya Mam</span>
+                              <span className="text-sm font-bold text-slate-900">Kavya Mam</span>
                               <span className="text-[10px] px-2 py-0.5 rounded-full bg-violet-500/20 text-violet-300 font-medium border border-violet-500/30">
                                 Gen AI
                               </span>
@@ -916,7 +952,7 @@ export function App() {
                         <div className="grid grid-cols-2 gap-2">
                           <button
                             onClick={() => playTeacherVoice('/uploads/audio/kavya_mam_cleared_voice.mp3')}
-                            className="py-2 px-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md shadow-violet-600/30"
+                            className="py-2 px-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-slate-900 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-md shadow-violet-600/30"
                           >
                             <Play className="w-3.5 h-3.5" />
                             <span>Voice</span>
@@ -926,7 +962,7 @@ export function App() {
                               const g = subjects.find(s => s.id === 'genai');
                               if (g) { setSelectedSubject(g); handleSelectTopicSection(g.sections[0], g); setActiveTab('chat'); }
                             }}
-                            className="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-violet-300 border border-violet-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                            className="py-2 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-violet-300 border border-violet-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
                             <span>Chat</span>
@@ -944,7 +980,7 @@ export function App() {
                           />
                           <div>
                             <div className="flex items-center gap-1.5 mb-0.5">
-                              <span className="text-sm font-bold text-white">Kusuma Mam</span>
+                              <span className="text-sm font-bold text-slate-900">Kusuma Mam</span>
                               <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-medium border border-amber-500/30">
                                 Aptitude
                               </span>
@@ -968,7 +1004,7 @@ export function App() {
                               const a = subjects.find(s => s.id === 'aptitude');
                               if (a) { setSelectedSubject(a); handleSelectTopicSection(a.sections[0], a); setActiveTab('chat'); }
                             }}
-                            className="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                            className="py-2 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-amber-300 border border-amber-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
                             <span>Chat</span>
@@ -986,7 +1022,7 @@ export function App() {
                           />
                           <div>
                             <div className="flex items-center gap-1.5 mb-0.5">
-                              <span className="text-sm font-bold text-white">Narendra Sir</span>
+                              <span className="text-sm font-bold text-slate-900">Narendra Sir</span>
                               <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-medium border border-purple-500/30">
                                 Maths CSE
                               </span>
@@ -1010,7 +1046,7 @@ export function App() {
                               const m = subjects.find(s => s.id === 'mathematics');
                               if (m) { setSelectedSubject(m); handleSelectTopicSection(m.sections[0], m); setActiveTab('chat'); }
                             }}
-                            className="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-purple-300 border border-purple-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                            className="py-2 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-purple-300 border border-purple-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
                             <span>Chat</span>
@@ -1028,7 +1064,7 @@ export function App() {
                           />
                           <div>
                             <div className="flex items-center gap-1.5 mb-0.5">
-                              <span className="text-sm font-bold text-white">Ankhi Mam</span>
+                              <span className="text-sm font-bold text-slate-900">Ankhi Mam</span>
                               <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 font-medium border border-rose-500/30">
                                 English
                               </span>
@@ -1052,7 +1088,7 @@ export function App() {
                               const e = subjects.find(s => s.id === 'english');
                               if (e) { setSelectedSubject(e); handleSelectTopicSection(e.sections[0], e); setActiveTab('chat'); }
                             }}
-                            className="py-2 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                            className="py-2 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                           >
                             <MessageSquare className="w-3.5 h-3.5" />
                             <span>Chat</span>
@@ -1067,7 +1103,7 @@ export function App() {
                 <section className="max-w-6xl mx-auto px-6 py-12 w-full">
                   <div className="flex items-center justify-between mb-8">
                     <div>
-                      <h2 className="text-2xl font-bold text-white">6 Core Subject Faculties</h2>
+                      <h2 className="text-2xl font-bold text-slate-900">6 Core Subject Faculties</h2>
                       <p className="text-xs text-slate-400">Trained on college curricula with individual authorized voice models</p>
                     </div>
                     <button
@@ -1098,17 +1134,17 @@ export function App() {
                               className="w-14 h-14 rounded-xl object-cover ring-2 ring-purple-500/40 group-hover:ring-purple-400"
                             />
                             <div>
-                              <h3 className="text-base font-bold text-white group-hover:text-purple-300 transition-colors">{subject.name}</h3>
+                              <h3 className="text-base font-bold text-slate-900 group-hover:text-purple-300 transition-colors">{subject.name}</h3>
                               <p className="text-xs font-medium text-slate-400">{subject.teacherName}</p>
                               <span className="text-[10px] text-purple-400 font-semibold">{subject.sections.length} Sections</span>
                             </div>
                           </div>
-                          <p className="text-xs text-slate-300 line-clamp-2 mb-4 leading-relaxed">
+                          <p className="text-xs text-slate-700 line-clamp-2 mb-4 leading-relaxed">
                             {subject.description}
                           </p>
                         </div>
 
-                        <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs">
+                        <div className="pt-3 border-t border-slate-200 flex items-center justify-between text-xs">
                           <span className="text-slate-400 flex items-center gap-1">
                             <Volume2 className="w-3.5 h-3.5 text-indigo-400" />
                             {subject.voiceConfig.voiceName}
@@ -1130,7 +1166,7 @@ export function App() {
                 <div className="mb-8">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h2 className="text-2xl font-bold text-white">Student Learning Hub</h2>
+                      <h2 className="text-2xl font-bold text-slate-900">Student Learning Hub</h2>
                       <p className="text-xs text-slate-400">
                         {currentStudent
                           ? `Welcome back, ${currentStudent.name} (${currentStudent.niatId}). Continue clarifying doubts with your faculty.`
@@ -1139,7 +1175,7 @@ export function App() {
                     </div>
                     <div
                       onClick={() => setActiveTab('login')}
-                      className="flex items-center gap-2.5 cursor-pointer p-1.5 rounded-xl bg-slate-900 border border-slate-700 hover:border-purple-500 transition-all shadow"
+                      className="flex items-center gap-2.5 cursor-pointer p-1.5 rounded-xl bg-white border border-slate-300 hover:border-purple-500 transition-all shadow"
                       title="Click to view student profile or logout"
                     >
                       <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center font-bold text-white text-sm shadow">
@@ -1147,7 +1183,7 @@ export function App() {
                       </div>
                       {currentStudent && (
                         <div className="hidden sm:block text-left pr-2">
-                          <p className="text-xs font-bold text-white leading-none">{currentStudent.name}</p>
+                          <p className="text-xs font-bold text-slate-900 leading-none">{currentStudent.name}</p>
                           <p className="text-[10px] font-mono text-purple-400 leading-none mt-1">{currentStudent.niatId}</p>
                         </div>
                       )}
@@ -1159,7 +1195,7 @@ export function App() {
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-8">
                   <div className="glass-card p-4 rounded-xl">
                     <span className="text-xs text-slate-400">Doubts Clarified</span>
-                    <p className="text-2xl font-bold text-white mt-1">28</p>
+                    <p className="text-2xl font-bold text-slate-900 mt-1">28</p>
                   </div>
                   <div className="glass-card p-4 rounded-xl">
                     <span className="text-xs text-slate-400">Voice Minutes Listened</span>
@@ -1178,7 +1214,7 @@ export function App() {
                 </div>
 
                 {/* Quick Access to Teachers */}
-                <h3 className="text-lg font-bold text-white mb-4">Jump In With An AI Teacher</h3>
+                <h3 className="text-lg font-bold text-slate-900 mb-4">Jump In With An AI Teacher</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-10">
                   {subjects.map(subject => (
                     <div
@@ -1188,7 +1224,7 @@ export function App() {
                       <div className="flex items-center gap-3">
                         <img src={subject.teacherImage} alt="" className="w-12 h-12 rounded-lg object-cover" />
                         <div>
-                          <h4 className="text-sm font-bold text-white">{subject.name}</h4>
+                          <h4 className="text-sm font-bold text-slate-900">{subject.name}</h4>
                           <p className="text-xs text-slate-400">{subject.teacherName}</p>
                         </div>
                       </div>
@@ -1212,7 +1248,7 @@ export function App() {
             {activeTab === 'subjects' && (
               <div className="max-w-6xl mx-auto px-6 py-8 w-full flex-1">
                 <div className="mb-8">
-                  <h2 className="text-2xl font-bold text-white">Choose Your Subject</h2>
+                  <h2 className="text-2xl font-bold text-slate-900">Choose Your Subject</h2>
                   <p className="text-xs text-slate-400">Select any subject to view all topic sections and interact with your professor.</p>
                 </div>
 
@@ -1229,14 +1265,14 @@ export function App() {
                             alt={subject.teacherName}
                             className="w-full h-44 rounded-xl object-cover"
                           />
-                          <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-slate-900/80 text-[11px] font-semibold text-purple-300 border border-slate-700/80">
+                          <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-white text-[11px] font-semibold text-purple-300 border border-slate-300">
                             {subject.sections.length} Sections
                           </div>
                         </div>
 
-                        <h3 className="text-xl font-bold text-white group-hover:text-purple-300 transition-colors mb-1">{subject.name}</h3>
+                        <h3 className="text-xl font-bold text-slate-900 group-hover:text-purple-300 transition-colors mb-1">{subject.name}</h3>
                         <p className="text-xs text-indigo-400 font-semibold mb-2">{subject.teacherName}</p>
-                        <p className="text-xs text-slate-300 leading-relaxed mb-6">{subject.description}</p>
+                        <p className="text-xs text-slate-700 leading-relaxed mb-6">{subject.description}</p>
                       </div>
 
                       <div className="flex items-center gap-2">
@@ -1255,7 +1291,7 @@ export function App() {
                             handleSelectTopicSection(subject.sections[0], subject);
                             setActiveTab('chat');
                           }}
-                          className="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer"
+                          className="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
                           title="Direct Chat"
                         >
                           <Mic className="w-4 h-4 text-purple-400" />
@@ -1273,7 +1309,7 @@ export function App() {
                 <div className="flex items-center justify-between gap-4 mb-6">
                   <button
                     onClick={() => setActiveTab('subjects')}
-                    className="text-xs text-slate-400 hover:text-white flex items-center gap-1.5 cursor-pointer py-1.5 px-3 rounded-lg bg-slate-900 border border-slate-800 hover:border-slate-700 transition-all"
+                    className="text-xs text-slate-400 hover:text-slate-900 flex items-center gap-1.5 cursor-pointer py-1.5 px-3 rounded-lg bg-white border border-slate-200 hover:border-slate-300 transition-all"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" /> Back to All Subjects
                   </button>
@@ -1323,7 +1359,7 @@ export function App() {
                         }}
                         className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all cursor-pointer flex items-center gap-2 border ${isActive
                           ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white border-purple-400/60 shadow-md shadow-purple-500/20'
-                          : 'bg-slate-900/80 hover:bg-slate-800 text-slate-300 border-slate-800 hover:border-slate-700'
+                          : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200 hover:border-slate-300'
                           }`}
                       >
                         <img src={s.teacherImage} alt="" className="w-5 h-5 rounded-full object-cover ring-1 ring-white/30" />
@@ -1334,7 +1370,7 @@ export function App() {
                 </div>
 
                 {/* Subject Hero Card with Faculty Credentials */}
-                <div className="glass-panel p-6 rounded-2xl mb-8 flex flex-col md:flex-row items-center gap-6 border border-slate-800/80 bg-slate-950/70 backdrop-blur-xl relative overflow-hidden">
+                <div className="glass-panel p-6 rounded-2xl mb-8 flex flex-col md:flex-row items-center gap-6 border border-slate-200 bg-slate-50 backdrop-blur-xl relative overflow-hidden">
                   <div className="absolute top-0 right-0 w-80 h-80 bg-purple-600/10 rounded-full blur-3xl pointer-events-none"></div>
                   <img
                     src={selectedSubject.teacherImage}
@@ -1350,7 +1386,7 @@ export function App() {
                         Authorized Voice Ready
                       </span>
                     </div>
-                    <h2 className="text-2xl font-bold text-white mb-1">{selectedSubject.teacherName}</h2>
+                    <h2 className="text-2xl font-bold text-slate-900 mb-1">{selectedSubject.teacherName}</h2>
                     <p className="text-xs text-indigo-300 font-medium mb-2">{selectedSubject.teacherRole}</p>
                     <p className="text-xs text-slate-400 max-w-2xl leading-relaxed">{selectedSubject.description}</p>
                   </div>
@@ -1367,7 +1403,7 @@ export function App() {
                         handleSelectTopicSection(selectedSubject.sections[0], selectedSubject);
                         setActiveTab('chat');
                       }}
-                      className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all"
+                      className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all"
                     >
                       <MessageSquare className="w-3.5 h-3.5 text-purple-400" />
                       <span>Enter AI Chatroom</span>
@@ -1378,7 +1414,7 @@ export function App() {
                 {/* Syllabus Search and Filter Bar */}
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-6">
                   <div>
-                    <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                    <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
                       <span>Course Syllabus & Topic Video Lectures</span>
                       <span className="text-xs px-2 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800/60 font-mono">
                         {selectedSubject.sections.length} Topics
@@ -1392,12 +1428,12 @@ export function App() {
                       value={syllabusSearch}
                       onChange={(e) => setSyllabusSearch(e.target.value)}
                       placeholder={`Search in ${selectedSubject.name}...`}
-                      className="w-full bg-slate-900/90 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all"
+                      className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-xs text-slate-900 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all"
                     />
                     {syllabusSearch && (
                       <button
                         onClick={() => setSyllabusSearch('')}
-                        className="absolute right-2.5 top-2 text-xs text-slate-400 hover:text-white"
+                        className="absolute right-2.5 top-2 text-xs text-slate-400 hover:text-slate-900"
                       >
                         Ã—
                       </button>
@@ -1419,7 +1455,7 @@ export function App() {
                       return (
                         <div
                           key={idx}
-                          className="glass-card p-4 rounded-2xl hover:border-purple-500/60 transition-all group flex flex-col justify-between border border-slate-800/80 bg-slate-950/50 hover:bg-slate-900/50"
+                          className="glass-card p-4 rounded-2xl hover:border-purple-500/60 transition-all group flex flex-col justify-between border border-slate-200 bg-slate-50 hover:bg-white"
                         >
                           <div>
                             <div className="flex items-center justify-between mb-2">
@@ -1434,7 +1470,7 @@ export function App() {
                               )}
                             </div>
 
-                            <h4 className="text-sm font-bold text-white group-hover:text-purple-300 transition-colors mb-1.5 leading-snug">
+                            <h4 className="text-sm font-bold text-slate-900 group-hover:text-purple-300 transition-colors mb-1.5 leading-snug">
                               {sec}
                             </h4>
 
@@ -1443,7 +1479,7 @@ export function App() {
                             </p>
                           </div>
 
-                          <div className="flex flex-col gap-2 pt-2 border-t border-slate-800/60">
+                          <div className="flex flex-col gap-2 pt-2 border-t border-slate-200">
                             {/* Direct YouTube Access & Search row */}
                             <div className="grid grid-cols-2 gap-1.5">
                               {matchedVideo ? (
@@ -1455,13 +1491,13 @@ export function App() {
                                     setActiveYouTubeVideo(matchedVideo);
                                     setIsYouTubeHUDOpen(true);
                                   }}
-                                  className="py-1.5 px-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer shadow"
+                                  className="py-1.5 px-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-slate-900 border border-cyan-500/40 text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer shadow"
                                 >
                                   <Play className="w-3 h-3" />
                                   <span>Play in HUD</span>
                                 </button>
                               ) : (
-                                <div className="py-1.5 px-2 rounded-xl bg-slate-900 text-slate-500 text-[11px] text-center font-medium">
+                                <div className="py-1.5 px-2 rounded-xl bg-white text-slate-500 text-[11px] text-center font-medium">
                                   Lecture Ready
                                 </div>
                               )}
@@ -1471,7 +1507,7 @@ export function App() {
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 onClick={(e) => e.stopPropagation()}
-                                className="py-1.5 px-2 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer shadow"
+                                className="py-1.5 px-2 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-slate-900 border border-rose-500/40 text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer shadow"
                                 title="Shift this topic to YouTube Search to find best videos"
                               >
                                 <Search className="w-3 h-3 text-rose-400" />
@@ -1489,7 +1525,7 @@ export function App() {
                                 }
                                 setActiveTab('chat');
                               }}
-                              className="w-full py-1.5 px-2 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white border border-purple-500/40 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow"
+                              className="w-full py-1.5 px-2 rounded-xl bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-slate-900 border border-purple-500/40 text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow"
                             >
                               <MessageSquare className="w-3 h-3" />
                               <span>Ask {selectedSubject.teacherName} (AI Chat)</span>
@@ -1544,7 +1580,7 @@ export function App() {
                 />
 
                 {/* Chatroom Header with Section Switching */}
-                <div className="glass-panel p-4 rounded-2xl border border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div className="glass-panel p-4 rounded-2xl border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5">
                     <div className="relative">
                       <img
@@ -1558,7 +1594,7 @@ export function App() {
                     </div>
                     <div>
                       <div className="flex items-center gap-2">
-                        <h3 className="text-base font-bold text-white">{selectedSubject?.teacherName || 'Sujan Sir'}</h3>
+                        <h3 className="text-base font-bold text-slate-900">{selectedSubject?.teacherName || 'Sujan Sir'}</h3>
                         <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-semibold border border-emerald-500/30">
                           Online Faculty
                         </span>
@@ -1593,7 +1629,7 @@ export function App() {
                       href={`https://www.youtube.com/results?search_query=${encodeURIComponent(selectedSection + ' ' + (selectedSubject?.name || '') + ' best tutorial')}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-3.5 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/40 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow"
+                      className="px-3.5 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-slate-900 border border-rose-500/40 text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer shadow"
                       title="Shift this active doubt topic to YouTube Search"
                     >
                       <Youtube className="w-3.5 h-3.5 text-rose-400" />
@@ -1604,7 +1640,7 @@ export function App() {
                     <select
                       value={selectedSection}
                       onChange={(e) => handleSelectTopicSection(e.target.value)}
-                      className="bg-slate-800 text-xs text-slate-200 border border-slate-700 rounded-xl px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-purple-500"
+                      className="bg-slate-100 text-xs text-slate-800 border border-slate-300 rounded-xl px-3 py-1.5 focus:outline-none focus:ring-1 focus:ring-purple-500"
                     >
                       {selectedSubject?.sections.map((s, idx) => (
                         <option key={idx} value={s}>{s}</option>
@@ -1613,7 +1649,7 @@ export function App() {
 
                     <button
                       onClick={() => setMessages([])}
-                      className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                      className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-400 hover:text-slate-900 transition-colors cursor-pointer"
                       title="Clear Chat History"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
@@ -1657,7 +1693,7 @@ export function App() {
 
                       <div className={`max-w-[82%] rounded-2xl p-4 text-xs sm:text-sm leading-relaxed ${msg.sender === 'student'
                         ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-tr-none'
-                        : 'glass-panel border border-slate-700/80 text-slate-100 rounded-tl-none'
+                        : 'glass-panel border border-slate-300 text-slate-900 rounded-tl-none'
                         }`}>
                         <div className="flex items-center justify-between gap-4 mb-1 text-[11px] opacity-75">
                           <span className="font-semibold">{msg.sender === 'student' ? 'You (Student)' : selectedSubject?.teacherName}</span>
@@ -1673,7 +1709,7 @@ export function App() {
 
                         {/* Code block display */}
                         {msg.codeSnippet && (
-                          <div className="my-2 p-3 rounded-xl bg-slate-950 font-mono text-xs border border-slate-800 text-emerald-400 overflow-x-auto whitespace-pre">
+                          <div className="my-2 p-3 rounded-xl bg-slate-50 font-mono text-xs border border-slate-200 text-emerald-400 overflow-x-auto whitespace-pre">
                             {msg.codeSnippet}
                           </div>
                         )}
@@ -1693,7 +1729,7 @@ export function App() {
                               <button
                                 key={sIdx}
                                 onClick={() => handleSendMessage(suggestion)}
-                                className="text-[10px] px-2 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-cyan-300 border border-cyan-500/30 transition-all cursor-pointer text-left"
+                                className="text-[10px] px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-cyan-300 border border-cyan-500/30 transition-all cursor-pointer text-left"
                               >
                                 ðŸ’¬ {suggestion}
                               </button>
@@ -1702,7 +1738,7 @@ export function App() {
                         )}
 
                         {msg.sender === 'teacher' && (
-                          <div className="mt-3 pt-2.5 border-t border-slate-700/50 flex flex-wrap items-center gap-2">
+                          <div className="mt-3 pt-2.5 border-t border-slate-300 flex flex-wrap items-center gap-2">
                             <button
                               onClick={() => {
                                 voiceEnhancer.unlockAudio();
@@ -1719,7 +1755,7 @@ export function App() {
                               <Volume2 className="w-3.5 h-3.5 text-purple-200 animate-pulse" />
                               <span>ðŸ”Š Listen to {selectedSubject?.teacherName || 'Faculty'}'s Voice</span>
                             </button>
-                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700/60 flex items-center gap-1">
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-400 border border-slate-300 flex items-center gap-1">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
                               {msg.audioUrl ? 'ElevenLabs Cloned Voice' : 'AI Voice Agent Active'}
                             </span>
@@ -1731,7 +1767,7 @@ export function App() {
 
                   {loadingResponse && (
                     <div className="flex gap-3 justify-start">
-                      <div className="glass-panel p-4 rounded-2xl border border-slate-700 flex items-center gap-2 text-xs text-purple-300">
+                      <div className="glass-panel p-4 rounded-2xl border border-slate-300 flex items-center gap-2 text-xs text-purple-300">
                         <span className="w-2 h-2 rounded-full bg-purple-400 animate-ping"></span>
                         <span>{selectedSubject?.teacherName} is formulating the step-by-step explanation...</span>
                       </div>
@@ -1750,7 +1786,7 @@ export function App() {
                       </span>
                       <button
                         onClick={() => setShowCodeEditor(false)}
-                        className="text-xs text-slate-400 hover:text-white"
+                        className="text-xs text-slate-400 hover:text-slate-900"
                       >
                         Close Editor
                       </button>
@@ -1759,7 +1795,7 @@ export function App() {
                       value={codeSnippet}
                       onChange={(e) => setCodeSnippet(e.target.value)}
                       placeholder="Paste your HTML, JavaScript, Python, or SQL snippet here..."
-                      className="w-full h-24 p-2.5 bg-slate-950 text-emerald-400 font-mono text-xs rounded-lg border border-slate-800 focus:outline-none focus:ring-1 focus:ring-purple-500"
+                      className="w-full h-24 p-2.5 bg-slate-50 text-emerald-400 font-mono text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-purple-500"
                     />
                   </div>
                 )}
@@ -1768,8 +1804,8 @@ export function App() {
                 {imagePreview && (
                   <div className="mt-2 glass-panel p-2 rounded-xl flex items-center justify-between border border-purple-500/30">
                     <div className="flex items-center gap-2">
-                      <img src={imagePreview} alt="Preview" className="w-10 h-10 object-cover rounded-lg border border-slate-700" />
-                      <span className="text-xs text-slate-300">Screenshot attached for error analysis</span>
+                      <img src={imagePreview} alt="Preview" className="w-10 h-10 object-cover rounded-lg border border-slate-300" />
+                      <span className="text-xs text-slate-700">Screenshot attached for error analysis</span>
                     </div>
                     <button
                       onClick={() => setImagePreview(null)}
@@ -1781,13 +1817,13 @@ export function App() {
                 )}
 
                 {/* Input & Voice Toolbar */}
-                <div className="mt-3 glass-panel p-2.5 rounded-2xl border border-slate-800 flex items-center gap-2">
+                <div className="mt-3 glass-panel p-2.5 rounded-2xl border border-slate-200 flex items-center gap-2">
                   {/* Mic Speech Button */}
                   <button
                     onClick={handleMicToggle}
                     className={`p-3 rounded-xl transition-all cursor-pointer ${isRecording
                       ? 'bg-rose-600 text-white animate-pulse shadow-lg shadow-rose-600/40'
-                      : 'bg-slate-800 hover:bg-slate-700 text-purple-400 hover:text-purple-300'
+                      : 'bg-slate-100 hover:bg-slate-200 text-purple-400 hover:text-purple-300'
                       }`}
                     title={isRecording ? 'Listening... click to stop' : 'Ask question by speaking'}
                   >
@@ -1795,7 +1831,7 @@ export function App() {
                   </button>
 
                   {/* Upload image button */}
-                  <label className="p-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white cursor-pointer transition-colors" title="Upload screenshot / question photo">
+                  <label className="p-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-400 hover:text-slate-900 cursor-pointer transition-colors" title="Upload screenshot / question photo">
                     <Upload className="w-4 h-4" />
                     <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
                   </label>
@@ -1803,7 +1839,7 @@ export function App() {
                   {/* Code snippet button */}
                   <button
                     onClick={() => setShowCodeEditor(!showCodeEditor)}
-                    className={`p-3 rounded-xl transition-colors cursor-pointer ${showCodeEditor ? 'bg-indigo-600 text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white'
+                    className={`p-3 rounded-xl transition-colors cursor-pointer ${showCodeEditor ? 'bg-indigo-600 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-400 hover:text-slate-900'
                       }`}
                     title="Paste code snippet"
                   >
@@ -1817,7 +1853,7 @@ export function App() {
                     onChange={(e) => setInputText(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
                     placeholder={isRecording ? "Listening to your voice..." : `Ask ${selectedSubject?.teacherName || 'teacher'} any doubt in ${selectedSection}...`}
-                    className="flex-1 bg-transparent px-3 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none"
+                    className="flex-1 bg-transparent px-3 text-xs sm:text-sm text-slate-900 placeholder-slate-500 focus:outline-none"
                   />
 
                   {/* Send Button */}
@@ -1832,12 +1868,12 @@ export function App() {
               </div>
             )}
 
-            {/* TAB 6: ADMIN PORTAL */}
-            {activeTab === 'admin' && (
+            {/* TAB 6: ADMIN PORTAL (ADMIN ONLY) */}
+            {activeTab === 'admin' && isAdmin && (
               <div className="max-w-5xl mx-auto px-6 py-8 w-full flex-1">
                 <div className="mb-6 flex items-center justify-between">
                   <div>
-                    <h2 className="text-2xl font-bold text-white flex items-center gap-2">
+                    <h2 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
                       <ShieldCheck className="w-6 h-6 text-indigo-400" />
                       Admin Teacher & Voice Configuration
                     </h2>
@@ -1852,13 +1888,13 @@ export function App() {
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   {/* Subject selector sidebar */}
-                  <div className="glass-panel p-4 rounded-2xl border border-slate-800 space-y-2">
+                  <div className="glass-panel p-4 rounded-2xl border border-slate-200 space-y-2">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Faculties</h3>
                     {subjects.map(s => (
                       <button
                         key={s.id}
                         onClick={() => populateAdminForm(s)}
-                        className={`w-full text-left p-3 rounded-xl text-xs font-semibold flex items-center gap-3 transition-all cursor-pointer ${adminSelectedSubject === s.id ? 'bg-indigo-600 text-white shadow-md' : 'glass-card hover:bg-slate-800 text-slate-300'
+                        className={`w-full text-left p-3 rounded-xl text-xs font-semibold flex items-center gap-3 transition-all cursor-pointer ${adminSelectedSubject === s.id ? 'bg-indigo-600 text-white shadow-md' : 'glass-card hover:bg-slate-100 text-slate-700'
                           }`}
                       >
                         <img src={s.teacherImage} alt="" className="w-8 h-8 rounded-lg object-cover" />
@@ -1871,11 +1907,11 @@ export function App() {
                   </div>
 
                   {/* Editor panel */}
-                  <div className="md:col-span-2 glass-panel p-6 rounded-2xl border border-slate-800 space-y-5">
-                    <div className="flex items-center gap-4 pb-4 border-b border-slate-800">
+                  <div className="md:col-span-2 glass-panel p-6 rounded-2xl border border-slate-200 space-y-5">
+                    <div className="flex items-center gap-4 pb-4 border-b border-slate-200">
                       <img src={adminTeacherImage} alt="" className="w-16 h-16 rounded-2xl object-cover ring-2 ring-indigo-500" />
                       <div>
-                        <h4 className="text-base font-bold text-white">{adminTeacherName}</h4>
+                        <h4 className="text-base font-bold text-slate-900">{adminTeacherName}</h4>
                         <p className="text-xs text-indigo-400">{adminTeacherRole}</p>
                         <span className="text-[10px] text-slate-400">Subject: {subjects.find(s => s.id === adminSelectedSubject)?.name}</span>
                       </div>
@@ -1888,7 +1924,7 @@ export function App() {
                           type="text"
                           value={adminTeacherName}
                           onChange={(e) => setAdminTeacherName(e.target.value)}
-                          className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                          className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                         />
                       </div>
 
@@ -1898,7 +1934,7 @@ export function App() {
                           type="text"
                           value={adminTeacherRole}
                           onChange={(e) => setAdminTeacherRole(e.target.value)}
-                          className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                          className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                         />
                       </div>
 
@@ -1908,15 +1944,15 @@ export function App() {
                           type="text"
                           value={adminTeacherImage}
                           onChange={(e) => setAdminTeacherImage(e.target.value)}
-                          className="w-full bg-slate-900 border border-slate-700 rounded-xl p-2.5 text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                          className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-slate-900 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                         />
                       </div>
 
                       {/* Voice & Agent Configuration */}
-                      <div className="p-5 rounded-2xl bg-slate-900/90 border border-indigo-500/30 space-y-4 shadow-xl">
-                        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+                      <div className="p-5 rounded-2xl bg-white border border-indigo-500/30 space-y-4 shadow-xl">
+                        <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                           <div>
-                            <span className="font-bold text-white flex items-center gap-2 text-sm">
+                            <span className="font-bold text-slate-900 flex items-center gap-2 text-sm">
                               <Volume2 className="w-4 h-4 text-indigo-400" />
                               ElevenLabs Voice Cloning & Real-time Agent Hub
                             </span>
@@ -1950,13 +1986,13 @@ export function App() {
                               setElevenLabsApiKey(e.target.value);
                               localStorage.setItem('niat_elevenlabs_key', e.target.value);
                             }}
-                            className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-slate-900 font-mono text-xs focus:outline-none focus:ring-1 focus:ring-purple-500"
                           />
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                           {/* Conversational Voice Agent ID */}
-                          <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2">
+                          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                             <div className="flex items-center justify-between">
                               <label className="text-[11px] font-bold text-indigo-300 flex items-center gap-1">
                                 <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
@@ -1971,7 +2007,7 @@ export function App() {
                               value={adminAgentId}
                               onChange={(e) => setAdminAgentId(e.target.value)}
                               placeholder="agent_... or cjVigY..."
-                              className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-white font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                              className="w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-900 font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-indigo-500"
                             />
                             <div className="flex items-center justify-between pt-1">
                               <button
@@ -1993,7 +2029,7 @@ export function App() {
                           </div>
 
                           {/* TTS Voice ID */}
-                          <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2">
+                          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                             <div className="flex items-center justify-between">
                               <label className="text-[11px] font-bold text-purple-300 flex items-center gap-1">
                                 <Volume2 className="w-3.5 h-3.5 text-purple-400" />
@@ -2008,7 +2044,7 @@ export function App() {
                               value={adminVoiceId}
                               onChange={(e) => setAdminVoiceId(e.target.value)}
                               placeholder="Voice ID (e.g. a1TnjruAs5jTzdrjL8Vd)"
-                              className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-white font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-purple-500"
+                              className="w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-900 font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-purple-500"
                             />
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
@@ -2039,9 +2075,9 @@ export function App() {
                         )}
 
                         {/* Master Audio Source File & Download / Clone Actions */}
-                        <div className="p-3.5 rounded-xl bg-slate-950/90 border border-slate-800 space-y-3">
+                        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                           <div className="flex items-center justify-between">
-                            <label className="text-[11px] font-bold text-slate-300 flex items-center gap-1.5">
+                            <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
                               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
                               Authorized Master Audio Recording
                             </label>
@@ -2055,7 +2091,7 @@ export function App() {
                               type="text"
                               value={adminAudioSampleUrl}
                               onChange={(e) => setAdminAudioSampleUrl(e.target.value)}
-                              className="flex-1 bg-slate-900 border border-slate-700 rounded-lg p-2 text-white font-mono text-[11px] focus:outline-none"
+                              className="flex-1 bg-white border border-slate-300 rounded-lg p-2 text-slate-900 font-mono text-[11px] focus:outline-none"
                             />
                             <button
                               type="button"
@@ -2067,14 +2103,14 @@ export function App() {
                             <a
                               href={adminAudioSampleUrl}
                               download={adminAudioSampleUrl.split('/').pop()}
-                              className="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded-lg text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                               <Download className="w-3.5 h-3.5 text-indigo-400" /> Download Audio
                             </a>
                           </div>
 
                           {/* Clone action button */}
-                          <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                          <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
                             <span className="text-[10px] text-slate-400">
                               Use this recording to clone the voice in ElevenLabs or via API:
                             </span>
@@ -2090,7 +2126,7 @@ export function App() {
                               <button
                                 type="button"
                                 onClick={() => setAdminCloningModal(true)}
-                                className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-[10px] font-semibold flex items-center gap-1 border border-slate-700 cursor-pointer"
+                                className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[10px] font-semibold flex items-center gap-1 border border-slate-300 cursor-pointer"
                               >
                                 View Guide
                               </button>
@@ -2106,7 +2142,7 @@ export function App() {
                       </div>
 
                       {/* B.Tech LLM Model Connection Card */}
-                      <div className="p-4 rounded-xl bg-slate-950/90 border border-purple-500/30 space-y-3">
+                      <div className="p-4 rounded-xl bg-slate-50 border border-purple-500/30 space-y-3">
                         <div className="flex items-center justify-between">
                           <label className="text-xs font-bold text-purple-300 flex items-center gap-1.5">
                             <Sparkles className="w-4 h-4 text-purple-400" />
@@ -2130,7 +2166,7 @@ export function App() {
                                 setLlmProvider(e.target.value);
                                 localStorage.setItem('niat_llm_provider', e.target.value);
                               }}
-                              className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-white text-xs focus:outline-none"
+                              className="w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-900 text-xs focus:outline-none"
                             >
                               <option value="pollinations">Multi-Model (Pollinations GPT-4o-mini - Free & Zero Setup)</option>
                               <option value="gemini">Google Gemini 1.5 Flash (Ultra Fast)</option>
@@ -2149,7 +2185,7 @@ export function App() {
                                 setLlmApiKey(e.target.value);
                                 localStorage.setItem('niat_llm_key', e.target.value);
                               }}
-                              className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-white font-mono text-xs focus:outline-none"
+                              className="w-full bg-white border border-slate-300 rounded-lg p-2 text-slate-900 font-mono text-xs focus:outline-none"
                             />
                           </div>
                         </div>
@@ -2187,9 +2223,9 @@ export function App() {
       {adminCloningModal && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
           <div className="max-w-xl w-full glass-panel p-6 sm:p-8 rounded-3xl border border-indigo-500/40 shadow-2xl space-y-5 animate-in fade-in duration-200">
-            <div className="flex items-start justify-between pb-3 border-b border-slate-800">
+            <div className="flex items-start justify-between pb-3 border-b border-slate-200">
               <div>
-                <h3 className="text-lg font-black text-white flex items-center gap-2">
+                <h3 className="text-lg font-black text-slate-900 flex items-center gap-2">
                   <Sparkles className="w-5 h-5 text-indigo-400" />
                   Clone Teacher Voice & Set Up Live Voice Agent
                 </h3>
@@ -2199,24 +2235,24 @@ export function App() {
               </div>
               <button
                 onClick={() => setAdminCloningModal(false)}
-                className="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center font-bold text-sm cursor-pointer"
+                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-400 hover:text-slate-900 flex items-center justify-center font-bold text-sm cursor-pointer"
               >
                 âœ•
               </button>
             </div>
 
-            <div className="space-y-3.5 text-xs text-slate-300">
-              <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
+            <div className="space-y-3.5 text-xs text-slate-700">
+              <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
                 <div className="font-bold text-indigo-300 flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center text-[10px]">1</span>
                   Download the Teacher's Master Voice File
                 </div>
                 <p className="text-slate-400 pl-7 text-[11px]">
-                  Download <code className="text-indigo-300 bg-slate-950 px-1.5 py-0.5 rounded">{adminAudioSampleUrl.split('/').pop()}</code> directly using the "Download Audio" button.
+                  Download <code className="text-indigo-300 bg-slate-50 px-1.5 py-0.5 rounded">{adminAudioSampleUrl.split('/').pop()}</code> directly using the "Download Audio" button.
                 </p>
               </div>
 
-              <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
+              <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
                 <div className="font-bold text-purple-300 flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-purple-600 text-white flex items-center justify-center text-[10px]">2</span>
                   Add Cloned Voice in ElevenLabs
@@ -2226,7 +2262,7 @@ export function App() {
                 </p>
               </div>
 
-              <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
+              <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
                 <div className="font-bold text-emerald-300 flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px]">3</span>
                   Create Conversational Agent for this Teacher
@@ -2236,7 +2272,7 @@ export function App() {
                 </p>
               </div>
 
-              <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5">
+              <div className="p-3 rounded-xl bg-white border border-slate-200 space-y-1.5">
                 <div className="font-bold text-cyan-300 flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-cyan-600 text-white flex items-center justify-center text-[10px]">4</span>
                   Paste IDs and Save
@@ -2259,9 +2295,58 @@ export function App() {
         </div>
       )}
 
+      {/* Admin Passcode Gate Modal (only shown when ?admin=1 or #admin is visited) */}
+      {showAdminGate && !isAdmin && (
+        <div className="fixed inset-0 z-50 bg-white backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleUnlockAdmin}
+            className="w-full max-w-sm bg-white p-6 rounded-2xl border border-slate-200 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center">
+                <ShieldCheck className="w-5 h-5 text-blue-600" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900">Admin Console Access</h3>
+                <p className="text-xs text-slate-500">Authorized faculty &amp; admin only</p>
+              </div>
+            </div>
+            {adminGateError && (
+              <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs">
+                {adminGateError}
+              </div>
+            )}
+            <input
+              type="password"
+              value={adminPasscodeInput}
+              onChange={(e) => { setAdminPasscodeInput(e.target.value); setAdminGateError(''); }}
+              placeholder="Enter admin passcode"
+              autoFocus
+              required
+              className="w-full px-4 py-2.5 rounded-xl bg-white border border-slate-300 focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20 text-sm text-slate-900 outline-none"
+            />
+            <div className="flex gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setShowAdminGate(false)}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                Unlock Admin
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Footer */}
-      <footer className="glass-panel border-t border-slate-800/80 py-4 px-6 text-center text-xs text-slate-500">
-        NIAT STUDENTS â€“ AI Voice Doubt Clarification Platform Â© 2026. Built exclusively for NIAT student success.
+      <footer className="bg-white border-t border-slate-200 py-4 px-6 text-center text-xs text-slate-500">
+        NIAT STUDENTS – AI Voice Doubt Clarification Platform © 2026. Built exclusively for NIAT student success.
       </footer>
     </div>
   );
