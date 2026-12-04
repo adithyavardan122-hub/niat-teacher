@@ -14,6 +14,7 @@ import {
 import { getRosterStats } from '../rosterService.js';
 import { getMongoStatus }  from '../db.js';
 import { signSessionToken } from '../services/jwtService.js';
+import { createAssessment } from '../services/recaptchaService.js';
 
 const router = express.Router();
 
@@ -147,13 +148,41 @@ router.post('/verify-otp', otpVerifyLimiter, async (req, res) => {
   }
 });
 
+// ── POST /api/auth/verify-recaptcha ──────────────────────────────────────────
+// Body: { token, action? }
+router.post('/verify-recaptcha', async (req, res) => {
+  try {
+    const { token, action = 'LOGIN' } = req.body;
+    const assessment = await createAssessment({ token, recaptchaAction: action });
+    if (!assessment.valid) {
+      return res.status(403).json({
+        success: false,
+        error: `reCAPTCHA verification failed (${assessment.reason || 'low risk score'}).`,
+        ...assessment,
+      });
+    }
+    return res.status(200).json({ success: true, ...assessment });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // ── POST /api/auth/send-email-otp ─────────────────────────────────────────────
-// Body: { niatId, email?, phone }
+// Body: { niatId, email?, phone, recaptchaToken? }
 // Generates a cryptographically random OTP, bcrypt-hashes it, stores it,
 // sends a styled email via Nodemailer. OTP is NEVER returned in the response.
 router.post('/send-email-otp', otpSendLimiter, async (req, res) => {
   try {
-    const { niatId, email, phone } = req.body;
+    const { niatId, email, phone, recaptchaToken } = req.body;
+    if (recaptchaToken) {
+      const assessment = await createAssessment({ token: recaptchaToken, recaptchaAction: 'LOGIN' });
+      if (!assessment.valid) {
+        return res.status(403).json({
+          success: false,
+          error: `reCAPTCHA Enterprise check failed (${assessment.reason || 'blocked'}). Please try again.`,
+        });
+      }
+    }
     const result = await sendEmailOtpService({ niatId, email, phone });
     return res.status(200).json({
       success:          true,

@@ -104,6 +104,35 @@ export function StudentLogin({
     }
   };
 
+  const RECAPTCHA_ENTERPRISE_SITE_KEY = '6LdlGj8uAAAAAMomRB55ETS3YnjbO-7R5CpDOsi3';
+
+  /**
+   * Execute Google reCAPTCHA Enterprise for the LOGIN action and return the token.
+   */
+  const executeRecaptchaEnterprise = async (action = 'LOGIN') => {
+    if (typeof window === 'undefined' || !window.grecaptcha?.enterprise) {
+      return null;
+    }
+    return new Promise((resolve) => {
+      try {
+        window.grecaptcha.enterprise.ready(async () => {
+          try {
+            const token = await window.grecaptcha.enterprise.execute(
+              RECAPTCHA_ENTERPRISE_SITE_KEY,
+              { action }
+            );
+            resolve(token);
+          } catch (err) {
+            console.warn('[reCAPTCHA Enterprise] execute error:', err);
+            resolve(null);
+          }
+        });
+      } catch {
+        resolve(null);
+      }
+    });
+  };
+
   // ── StrictMode-safe reCAPTCHA setup & cleanup ──────────────────────────────
   const setupRecaptcha = async () => {
     if (verifierRef.current) {
@@ -431,7 +460,8 @@ export function StudentLogin({
         setStep('otp');
         setResendTimer(60);
       } else {
-        // ── Choice 2: Email 6-Digit OTP via Backend ──
+        // ── Choice 2: Email 6-Digit OTP via Backend (with reCAPTCHA Enterprise) ──
+        const recaptchaToken = await executeRecaptchaEnterprise('LOGIN');
         const res = await fetch(`${API_URL}/api/auth/send-email-otp`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -439,6 +469,7 @@ export function StudentLogin({
             niatId: cleanNiatId,
             email,
             phone: cleanPhone,
+            recaptchaToken,
           }),
         });
 
