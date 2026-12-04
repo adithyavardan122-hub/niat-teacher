@@ -14,6 +14,7 @@ import { StudentLogin } from './StudentLogin.jsx';
 
 import { generateElevenLabsSpeech, cloneVoiceWithAudio } from './elevenLabsService.js';
 import { elevenLabsAgent } from './elevenLabsAgent.js';
+import { api } from './api.js';
 
 
 
@@ -23,6 +24,12 @@ import { elevenLabsAgent } from './elevenLabsAgent.js';
 const API_BASE_URL = (import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
 export function App() {
+  useEffect(() => {
+    api.get('/api/test')
+      .then((data) => console.log('[API /api/test]', data))
+      .catch((err) => console.error('[API /api/test]', err.message));
+  }, []);
+
   // Student Authentication state (persisted in localStorage)
   const [currentStudent, setCurrentStudent] = useState(() => {
     try {
